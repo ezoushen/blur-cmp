@@ -26,9 +26,9 @@ import io.github.ezoushen.blur.cmp.rememberBlurOverlayState
 
 /**
  * Presents a dialog hosted in **separated (window) mode** — the backdrop blur is
- * driven through `LocalBlurOverlayPlatformContext(contentWindow = ...)`, exactly
- * how stforestkit's `IosDialogManager` does it: a dedicated Alert-level `UIWindow`
- * holds a ComposeVC whose `BlurOverlay` adds its backdrop to that window.
+ * driven through `LocalBlurOverlayPlatformContext(contentWindow = ...)`: a
+ * dedicated Alert-level `UIWindow` holds a ComposeVC whose `BlurOverlay` adds its
+ * backdrop to that window.
  *
  * iOS only; Android is a no-op (window mode is an iOS-specific path).
  */

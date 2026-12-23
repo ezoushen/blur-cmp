@@ -22,10 +22,9 @@ private var dialogWindow: UIWindow? = null
 actual val supportsWindowMode: Boolean = true
 
 /**
- * Mirrors stforestkit's `IosDialogManager.ensureDialogWindow`: spin up a single
- * Alert-level [UIWindow], host a [ComposeUIViewController] that injects
- * [LocalBlurOverlayPlatformContext] with `contentWindow = window`, and render the
- * dialog inline. blur-cmp's injected-window path adds the backdrop to this window.
+ * Spins up a single Alert-level [UIWindow], hosts a [ComposeUIViewController] that
+ * injects [LocalBlurOverlayPlatformContext] with `contentWindow = window`, and renders
+ * the dialog inline. blur-cmp's injected-window path adds the backdrop to this window.
  */
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 actual fun presentBlurWindowDialog() {
