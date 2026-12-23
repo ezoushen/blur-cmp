@@ -1,12 +1,14 @@
 package io.github.ezoushen.blur.engine
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Handler
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
@@ -16,6 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.junit.runner.RunWith
@@ -114,6 +117,22 @@ class BackdropRendererTest {
         assertNotSame(lost, fresh)
         assertColor(Color.RED, blurredHalves(fresh, 200, 400).getPixel(5, 100))
         onGl { BackdropRenderers.release(fresh) }
+    }
+
+    @Test
+    fun aRendererThatCannotBeCreatedIsReportedAsMissing() {
+        val broken = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = throw IllegalStateException("broken")
+        }
+        // Takes the idle renderer, so the calls below have to create one.
+        val taken = onGl { assertNotNull(BackdropRenderers.acquire(context, 200, 400)) }
+
+        assertNull(onGl { BackdropRenderers.acquire(broken, 200, 400) })
+        val prewarmed = CompletableFuture<Boolean>()
+        BackdropRenderers.prewarm(broken, prewarmed::complete)
+        assertFalse(prewarmed.get(5, TimeUnit.SECONDS))
+
+        onGl { BackdropRenderers.release(taken) }
     }
 
     private fun blurredHalves(renderer: BackdropRenderer, width: Int, height: Int): Bitmap {

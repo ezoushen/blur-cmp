@@ -23,6 +23,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.Display
 import android.view.Surface
 import androidx.annotation.RequiresApi
@@ -50,7 +51,8 @@ internal class BlurredFrame(
 internal class BackdropRenderer(private val context: Context) {
     internal val blur = OpenGLBlur(context)
     private var contextGeneration = 0
-    private var input: SurfaceTexture? = null
+    internal var input: SurfaceTexture? = null
+        private set
     private var output: ImageReader? = null
     private var width = 0
     private var height = 0
@@ -112,12 +114,14 @@ internal class BackdropRenderer(private val context: Context) {
     private fun onFrameAvailable() {
         val texture = input ?: return
         awaited.decrementAndGet()
-        val ready = blur.prepare(context, (width / 4).coerceAtLeast(1), (height / 4).coerceAtLeast(1), 1f)
-        if (!ready || hasLostContext) {
+        val latched = nullOnFailure {
+            val ready = blur.prepare(context, (width / 4).coerceAtLeast(1), (height / 4).coerceAtLeast(1), 1f)
+            if (ready && !hasLostContext) traced("blur.gl.latch") { texture.updateTexImage() } else null
+        }
+        if (latched == null) {
             onFailure?.invoke()
             return
         }
-        traced("blur.gl.latch") { texture.updateTexImage() }
         // A picture that arrives between two presentations belongs to neither.
         hasInput = onInput != null
         onInput?.invoke()
@@ -127,7 +131,10 @@ internal class BackdropRenderer(private val context: Context) {
      * Runs the same passes as the UI-thread pipeline, but waits for the GPU here instead of on the UI thread. Null when
      * the GPU failed; the renderer is of no more use then.
      */
-    fun render(processWidth: Int, processHeight: Int, radius: Float): BlurredFrame? {
+    fun render(processWidth: Int, processHeight: Int, radius: Float): BlurredFrame? =
+        nullOnFailure { renderOrThrow(processWidth, processHeight, radius) }
+
+    private fun renderOrThrow(processWidth: Int, processHeight: Int, radius: Float): BlurredFrame? {
         if (!blur.prepare(context, processWidth, processHeight, radius) || hasLostContext) return null
         blur.setExternalInputEnabled(true)
         val reader = output ?: return null
@@ -145,9 +152,9 @@ internal class BackdropRenderer(private val context: Context) {
 
     /**
      * Runs every step of a presentation once: drivers compile a program on its first draw, and HWUI does the same
-     * for the first hardware bitmap it draws.
+     * for the first hardware bitmap it draws. False when a render failed; the renderer is of no more use then.
      */
-    fun rehearse() {
+    fun rehearse(): Boolean {
         inputSurface?.run {
             val canvas = lockHardwareCanvas()
             canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
@@ -156,7 +163,8 @@ internal class BackdropRenderer(private val context: Context) {
         }
         val w = (width / 4).coerceAtLeast(1)
         val h = (height / 4).coerceAtLeast(1)
-        for (radius in REHEARSED_RADII) render(w, h, radius)?.use(::drawOnce)
+        for (radius in REHEARSED_RADII) (render(w, h, radius) ?: return false).use(::drawOnce)
+        return true
     }
 
     private fun drawOnce(frame: BlurredFrame) {
@@ -205,6 +213,14 @@ internal class BackdropRenderer(private val context: Context) {
 /** Window pixels per captured pixel. Even the lightest blur removes the detail this drops. */
 internal const val CAPTURE_DOWNSCALE = 2
 
+/** Nothing else on the GL thread catches what the graphics stack throws, so it would end the process. */
+private inline fun <T> nullOnFailure(block: () -> T?): T? = try {
+    block()
+} catch (e: Exception) {
+    Log.w("BackdropRenderer", "GL work failed", e)
+    null
+}
+
 /** Keeps one warm renderer between presentations, so opening an overlay creates no GL state. */
 internal object BackdropRenderers {
     val handler: Handler by lazy {
@@ -224,7 +240,10 @@ internal object BackdropRenderers {
         @Suppress("DEPRECATION")
         context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(metrics)
         handler.post {
-            if (idle == null) idle = create(context, metrics.widthPixels, metrics.heightPixels)?.also(BackdropRenderer::rehearse)
+            if (idle == null) {
+                val created = create(context, metrics.widthPixels, metrics.heightPixels)
+                if (created != null && nullOnFailure(created::rehearse) == true) idle = created else created?.release()
+            }
             onFinished(idle != null)
         }
     }
@@ -234,7 +253,7 @@ internal object BackdropRenderers {
     fun acquire(context: Context, width: Int, height: Int): BackdropRenderer? {
         val warm = idle ?: return create(context, width, height)
         idle = null
-        if (traced("blur.gl.resize") { warm.resize(width, height) }) return warm
+        if (nullOnFailure { traced("blur.gl.resize") { warm.resize(width, height) } } == true) return warm
         warm.release()
         return create(context, width, height)
     }
@@ -252,16 +271,19 @@ internal object BackdropRenderers {
 
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun create(context: Context, width: Int, height: Int): BackdropRenderer? = traced("blur.gl.create") {
-        val app = context.applicationContext ?: context
-        if (!watchesMemory) {
-            watchesMemory = true
-            app.registerComponentCallbacks(DropIdleInBackground)
+        var renderer: BackdropRenderer? = null
+        val ready = nullOnFailure {
+            val app = context.applicationContext ?: context
+            if (!watchesMemory) {
+                watchesMemory = true
+                app.registerComponentCallbacks(DropIdleInBackground)
+            }
+            BackdropRenderer(app).also { renderer = it }.resize(width, height)
         }
-        val renderer = BackdropRenderer(app)
-        if (renderer.resize(width, height)) {
+        if (ready == true) {
             renderer
         } else {
-            renderer.release()
+            renderer?.release()
             null
         }
     }

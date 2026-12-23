@@ -18,6 +18,8 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import platform.CoreFoundation.CFRunLoopRunInMode
+import platform.CoreFoundation.kCFRunLoopDefaultMode
 import platform.CoreGraphics.CGRectMake
 import platform.UIKit.UINavigationController
 import platform.UIKit.UIView
@@ -105,7 +107,11 @@ class IosBlurStateTest {
     @Test
     fun aClosedSurfaceDoesNotKeepItsHostAlive() {
         val host = autoreleasepool { closeASurfaceIn(windowWithRoot()) }
-        repeat(3) { GC.collect() }
+        repeat(3) {
+            GC.collect()
+            // Once the main run loop has run in this process, collected UIKit objects are released on it.
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, false)
+        }
 
         assertNull(host.value)
     }

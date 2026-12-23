@@ -229,6 +229,83 @@ class AsyncBackdropViewTest {
         instrumentation.runOnMainSync { assertColor(Color.BLUE, pixelOf(view)) }
     }
 
+    @Test
+    fun aLiveBlurThatFadesBackInNeverShowsTheOldScreen() {
+        val source = addSource()
+        val view = showBackdrop(listOf(source))
+        instrumentation.runOnMainSync { view.setConfig(BlurConfig(radius = 0f)) }
+        instrumentation.runOnMainSync { view.live = true }
+        Thread.sleep(SETTLE_MS)
+        val shown = mutableListOf<Int>()
+        instrumentation.runOnMainSync {
+            source.color = Color.GREEN
+            view.canCapture = false
+            view.setConfig(BlurConfig(radius = 0.5f))
+        }
+        Thread.sleep(100)
+        instrumentation.runOnMainSync { view.setConfig(BlurConfig(radius = 16f)) }
+        repeat(5) {
+            instrumentation.runOnMainSync { shown += pixelOf(view) }
+            Thread.sleep(30)
+        }
+        instrumentation.runOnMainSync { view.canCapture = true }
+        Thread.sleep(SETTLE_MS)
+
+        assertTrue(shown.none { Color.alpha(it) != 0 }, "showed ${shown.map(Integer::toHexString)}")
+        instrumentation.runOnMainSync { shown += pixelOf(view) }
+        assertTrue(Color.green(shown.last()) > 240, "the fresh capture did not show")
+    }
+
+    @Test
+    fun newWindowsAreNotReportedWithThePictureOfTheOldOnes() {
+        val red = addSource(Color.RED)
+        val green = addSource(Color.GREEN)
+        val view = showBackdrop(listOf(red))
+        Thread.sleep(SETTLE_MS)
+        val glIsFree = CountDownLatch(1)
+        val captured = CountDownLatch(1)
+        val ready = CountDownLatch(1)
+        var reported = 0
+        BackdropRenderers.handler.post { glIsFree.await(5, TimeUnit.SECONDS) }
+        instrumentation.runOnMainSync {
+            green.onCaptured = captured::countDown
+            view.onFirstFrame = {
+                reported = pixelOf(view)
+                ready.countDown()
+            }
+            // Queued ahead of the capture, so it blurs the picture of the old window again.
+            view.setConfig(BlurConfig(radius = 24f))
+            view.sources = listOf(green)
+        }
+        assertTrue(captured.await(5, TimeUnit.SECONDS), "the new window was not captured")
+        glIsFree.countDown()
+
+        assertTrue(ready.await(5, TimeUnit.SECONDS), "never ready")
+        assertTrue(Color.green(reported) > 240, "reported while showing ${Integer.toHexString(reported)}")
+    }
+
+    @Test
+    fun aCaptureThatCannotBeReadIsMadeAgain() {
+        val renderer = onGl { BackdropRenderers.acquire(activity, 200, 400)!!.also(BackdropRenderers::release) }
+        val source = addSource()
+        val view = showBackdrop(listOf(source))
+        Thread.sleep(SETTLE_MS)
+        val captured = CountDownLatch(1)
+        source.color = Color.BLUE
+        source.onCaptured = captured::countDown
+        BackdropRenderers.handler.post {
+            captured.await(5, TimeUnit.SECONDS)
+            // The capture is posted right after it is drawn. Reading from a released texture throws.
+            Thread.sleep(100)
+            renderer.input!!.release()
+        }
+        instrumentation.runOnMainSync(view::requestCapture)
+        Thread.sleep(2 * SETTLE_MS)
+
+        assertTrue(BackdropRenderers.available, "one failure gave up")
+        instrumentation.runOnMainSync { assertColor(Color.BLUE, pixelOf(view)) }
+    }
+
     /** Its [draw] runs once when it is added, and then once per capture: the window replays its display list. */
     private class Source(activity: Activity, var color: Int) : View(activity) {
         var captures = 0

@@ -45,6 +45,7 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
     private val captureTask = Runnable(::capture)
     private var recapture = false
     private var failures = 0
+    /** When a new capture last showed. Blurring the same capture again does not count. */
     private var shownAt = 0L
     /** The frame is from before the blur was last invisible, when nothing was captured. */
     private var outdated = false
@@ -190,17 +191,19 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
         }
     }
 
-    private fun show(next: BlurredFrame) {
-        captureInFlight = false
+    /** [isNewCapture] is false for a capture that was shown before and is only blurred with another radius. */
+    private fun show(next: BlurredFrame, isNewCapture: Boolean) {
         failures = 0
         // The GPU may still read the buffer drawn last, so that one is returned only when a later one was drawn too.
         val unused = if (frameWasDrawn) retired.also { retired = frame } else frame
         unused?.let { old -> gl.post(old::close) }
         frame = next
         frameWasDrawn = false
+        invalidate()
+        if (!isNewCapture) return
+        captureInFlight = false
         shownAt = SystemClock.uptimeMillis()
         outdated = false
-        invalidate()
         if (capturedSources == sources && reportedSources != sources) {
             reportedSources = sources
             traced("blur.FIRST_FRAME") { }
@@ -216,6 +219,9 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
         /** GL thread: a finished frame is waiting for the UI, which bounds the buffers in use. */
         private var awaitingUi = false
         private var stale = false
+
+        /** GL thread: no frame of the latest capture has been rendered yet. */
+        private var hasNewCapture = false
         @Volatile var radius = config.radius
         @Volatile private var renderQueued = false
 
@@ -224,7 +230,10 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
             if (ready != null) return block(ready)
             gl.post {
                 val acquired = BackdropRenderers.acquire(context, w, h)
-                acquired?.onInput = ::draw
+                acquired?.onInput = {
+                    hasNewCapture = true
+                    draw()
+                }
                 acquired?.onFailure = ::fail
                 main.postAtFrontOfQueue {
                     when {
@@ -256,6 +265,7 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
                 stale = true
                 return
             }
+            val radius = radius
             val downsample = workingDownsample(radius, config.downsampleFactor)
             val out = current.render(
                 (w / downsample).toInt().coerceAtLeast(1),
@@ -263,8 +273,10 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
                 radius * (BASELINE_DOWNSAMPLE / downsample),
             ) ?: return fail()
             awaitingUi = true
+            val isNewCapture = hasNewCapture
+            hasNewCapture = false
             main.postAtFrontOfQueue {
-                if (closed) gl.post(out::close) else show(out)
+                if (closed) gl.post(out::close) else show(out, isNewCapture)
                 gl.post {
                     awaitingUi = false
                     if (stale) {

@@ -11,6 +11,7 @@ import platform.CoreFoundation.CFRunLoopAddObserver
 import platform.CoreFoundation.CFRunLoopGetMain
 import platform.CoreFoundation.CFRunLoopObserverCreateWithHandler
 import platform.CoreFoundation.CFRunLoopObserverInvalidate
+import platform.CoreFoundation.CFRunLoopObserverRef
 import platform.CoreFoundation.kCFRunLoopBeforeWaiting
 import platform.CoreFoundation.kCFRunLoopDefaultMode
 import platform.darwin.NSIntegerMax
@@ -37,14 +38,21 @@ private var blursRehearsed = false
 
 /** Resumes when the main run loop has nothing left to do. It is in another mode while the user scrolls. */
 @OptIn(ExperimentalForeignApi::class)
-private suspend fun awaitIdle() = suspendCancellableCoroutine { continuation ->
-    val observer = CFRunLoopObserverCreateWithHandler(
-        allocator = null,
-        activities = kCFRunLoopBeforeWaiting,
-        repeats = false,
-        order = NSIntegerMax,
-    ) { _, _ -> continuation.resume(Unit) }
-    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopDefaultMode)
-    CFRelease(observer)
-    continuation.invokeOnCancellation { CFRunLoopObserverInvalidate(observer) }
+internal suspend fun awaitIdle() {
+    var observer: CFRunLoopObserverRef? = null
+    try {
+        suspendCancellableCoroutine { continuation ->
+            observer = CFRunLoopObserverCreateWithHandler(
+                allocator = null,
+                activities = kCFRunLoopBeforeWaiting,
+                repeats = false,
+                order = NSIntegerMax,
+            ) { _, _ -> continuation.resume(Unit) }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopDefaultMode)
+        }
+    } finally {
+        // The run loop drops its own reference as soon as the observer fires.
+        CFRunLoopObserverInvalidate(observer)
+        CFRelease(observer)
+    }
 }
