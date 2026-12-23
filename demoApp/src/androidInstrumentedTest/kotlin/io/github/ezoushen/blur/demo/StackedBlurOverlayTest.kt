@@ -856,8 +856,13 @@ class StackedBlurOverlayTest {
                 "Readiness must not reveal an uninitialized black surface; " +
                     "sampled #${revealedBackground.toUInt().toString(16)}",
             )
+            // An opening window fades in, which lowers the contrast too, so wait until it no longer changes.
+            var lastContrast = -1
             val initial = awaitScreenshot {
-                isSoftenedEdge(it, yDp = 200)
+                val contrast = centerEdgeContrast(it, yDp = 200)
+                val settled = contrast == lastContrast
+                lastContrast = contrast
+                settled && isSoftenedEdge(it, yDp = 200)
             }
             assertSoftenedEdge(
                 initial,
