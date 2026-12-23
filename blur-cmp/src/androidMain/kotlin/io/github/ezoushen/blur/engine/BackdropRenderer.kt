@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.ezoushen.blur.algorithm.OpenGLBlur
 import io.github.ezoushen.blur.util.traced
+import java.util.concurrent.atomic.AtomicInteger
 
 /** A blurred frame the UI can draw without a copy. [close] returns its buffer to the renderer. */
 @RequiresApi(Build.VERSION_CODES.Q)
@@ -60,6 +61,12 @@ internal class BackdropRenderer(private val context: Context) {
     var inputSurface: Surface? = null
         private set
 
+    /** Pictures posted to [inputSurface] that have not arrived yet. */
+    private val awaited = AtomicInteger()
+
+    /** Call it for every picture posted to [inputSurface]. */
+    fun onPosted() { awaited.incrementAndGet() }
+
     var onInput: (() -> Unit)? = null
 
     /** Called when a capture could not be read. The renderer is of no more use then. */
@@ -72,10 +79,16 @@ internal class BackdropRenderer(private val context: Context) {
         if (!blur.supportsExternalInput()) return false
         if (input == null) contextGeneration = blur.contextGeneration
         if (hasLostContext) return false
+        if (awaited.getAndSet(0) > 0) {
+            // The last presentation closed during a capture. That picture must not arrive in this one.
+            input?.release()
+            input = null
+            width = 0
+        }
         if (w == width && h == height) return true
         val texture = input ?: SurfaceTexture(blur.getExternalInputTextureId()).also {
             input = it
-            it.setOnFrameAvailableListener({ onFrameAvailable() }, BackdropRenderers.handler)
+            it.setOnFrameAvailableListener({ from -> if (from === input) onFrameAvailable() }, BackdropRenderers.handler)
         }
         texture.setDefaultBufferSize(inputWidth, inputHeight)
         // A Surface keeps drawing at the size it first saw, and the picture then stretches to the new one.
@@ -98,6 +111,7 @@ internal class BackdropRenderer(private val context: Context) {
 
     private fun onFrameAvailable() {
         val texture = input ?: return
+        awaited.decrementAndGet()
         val ready = blur.prepare(context, (width / 4).coerceAtLeast(1), (height / 4).coerceAtLeast(1), 1f)
         if (!ready || hasLostContext) {
             onFailure?.invoke()
@@ -138,6 +152,7 @@ internal class BackdropRenderer(private val context: Context) {
             val canvas = lockHardwareCanvas()
             canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
             unlockCanvasAndPost(canvas)
+            onPosted()
         }
         val w = (width / 4).coerceAtLeast(1)
         val h = (height / 4).coerceAtLeast(1)

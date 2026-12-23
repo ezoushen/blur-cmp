@@ -203,12 +203,13 @@ class OpenGLBlur @JvmOverloads constructor(
         val fbs = framebuffers ?: return
         val texs = textures ?: return
         val params = calculateBlurParams(radius)
-        performBlurPasses(
+        val drawn = performBlurPasses(
             fbs, texs, params.iterations, params.offset,
             renderToWindowSurface = true,
             startTexture = externalInputTexture,
             useExternalInput = true,
         )
+        if (!drawn) return
         try {
             beforeSwap()
             EGL14.eglSwapBuffers(eglDisplay, windowSurface)
@@ -314,11 +315,12 @@ class OpenGLBlur @JvmOverloads constructor(
      * @param startTexture Texture to use as initial input (instead of texs[0])
      * @param useExternalInput If true, use downsampleExternalProgram and GL_TEXTURE_EXTERNAL_OES
      *                         for the first downsample pass, then switch to regular program
+     * @return False when the window surface could not be bound, and nothing was drawn to it
      */
     private fun performBlurPasses(fbs: IntArray, texs: IntArray, iterations: Int, offset: Float,
                                   renderToWindowSurface: Boolean = false,
                                   startTexture: Int = 0,
-                                  useExternalInput: Boolean = false) {
+                                  useExternalInput: Boolean = false): Boolean {
         var currentTexture = if (startTexture != 0) startTexture else texs[0]
         var currentWidth = lastWidth
         var currentHeight = lastHeight
@@ -368,7 +370,7 @@ class OpenGLBlur @JvmOverloads constructor(
             if (i == 0 && renderToWindowSurface) {
                 // Last pass: render directly to window surface's default FBO.
                 // Viewport must match TextureView size so blur upscales to fill.
-                if (!makeCurrentOn(windowSurface)) return
+                if (!makeCurrentOn(windowSurface)) return false
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
                 val vw = if (surfaceWidth > 0) surfaceWidth else targetWidth
                 val vh = if (surfaceHeight > 0) surfaceHeight else targetHeight
@@ -396,6 +398,7 @@ class OpenGLBlur @JvmOverloads constructor(
             currentWidth = targetWidth
             currentHeight = targetHeight
         }
+        return true
     }
 
     /**

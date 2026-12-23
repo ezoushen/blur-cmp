@@ -121,6 +121,18 @@ class IosBlurStateTest {
     }
 
     @Test
+    fun preparingASurfaceReplacesOneOfAnotherWindow() {
+        val old = windowWithRoot().rootViewController!!
+        val new = windowWithRoot().rootViewController!!
+        pool.prewarm(old)
+
+        pool.prewarm(new)
+
+        assertTrue(old.view.subviews.isEmpty())
+        assertEquals(1, new.view.subviews.size)
+    }
+
+    @Test
     fun onlyOneClosedSurfaceStaysInTheWindow() {
         val host = windowWithRoot().rootViewController!!
         val lower = pool.acquire(host)

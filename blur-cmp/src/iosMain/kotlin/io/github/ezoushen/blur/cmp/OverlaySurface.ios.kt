@@ -196,7 +196,9 @@ internal class OverlaySurfacePool(private val create: (host: UIViewController) -
     }
 
     fun prewarm(host: UIViewController) {
-        if (spare == null) spare = create(host)
+        if (spare?.isUsableIn(host) == true) return
+        spare?.dispose()
+        spare = create(host)
     }
 }
 

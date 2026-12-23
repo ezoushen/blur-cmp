@@ -42,6 +42,7 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
     private var retired: BlurredFrame? = null
     private var session: Session? = null
     private var captureInFlight = false
+    private val captureTask = Runnable(::capture)
     private var recapture = false
     private var failures = 0
     private var shownAt = 0L
@@ -114,6 +115,7 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
     private fun endSession(broken: Boolean = false) {
         session?.close(broken)
         session = null
+        main.removeCallbacks(captureTask)
         captureInFlight = false
         capturedSources = null
     }
@@ -144,7 +146,7 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
             // Right after this draw every display list is current, so capturing re-records nothing.
             captureInFlight = true
             recapture = false
-            main.postAtFrontOfQueue(::capture)
+            main.postAtFrontOfQueue(captureTask)
         }
     }
 
@@ -158,7 +160,10 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
             return
         }
         val current = session ?: Session(width, height).also { session = it }
-        current.whenReady(::captureInto)
+        current.whenReady { surface ->
+            captureInto(surface)
+            current.onPosted()
+        }
     }
 
     private fun captureInto(surface: Surface) {
@@ -233,6 +238,8 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
                 }
             }
         }
+
+        fun onPosted() { renderer?.onPosted() }
 
         fun render(value: Float) {
             radius = value

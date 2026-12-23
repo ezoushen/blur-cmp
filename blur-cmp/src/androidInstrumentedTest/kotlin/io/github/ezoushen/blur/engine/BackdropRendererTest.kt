@@ -84,6 +84,26 @@ class BackdropRendererTest {
     }
 
     @Test
+    fun aPictureOfTheLastPresentationNeverArrivesInTheNext() {
+        val renderer = onGl { assertNotNull(BackdropRenderers.acquire(context, 200, 400)) }
+        val arrived = CountDownLatch(1)
+        onGl {
+            // Posted while the GL thread is busy, so it can only arrive after the next presentation has begun.
+            val surface = assertNotNull(renderer.inputSurface)
+            surface.unlockCanvasAndPost(surface.lockHardwareCanvas().apply { drawColor(Color.GREEN) })
+            renderer.onPosted()
+            Thread.sleep(200)
+            BackdropRenderers.release(renderer)
+            assertSame(renderer, BackdropRenderers.acquire(context, 200, 400))
+            renderer.onInput = arrived::countDown
+        }
+
+        assertFalse(arrived.await(500, TimeUnit.MILLISECONDS), "a picture of the last presentation arrived")
+        assertColor(Color.RED, blurredHalves(renderer, 200, 400).getPixel(5, 100))
+        onGl { BackdropRenderers.release(renderer) }
+    }
+
+    @Test
     fun aRendererWhoseContextIsLostIsReplaced() {
         val lost = onGl { assertNotNull(BackdropRenderers.acquire(context, 200, 400)) }
         blurredHalves(lost, 200, 400)
@@ -105,6 +125,7 @@ class BackdropRendererTest {
         canvas.clipRect(width / 2 / CAPTURE_DOWNSCALE, 0, width, height)
         canvas.drawColor(Color.BLUE)
         surface.unlockCanvasAndPost(canvas)
+        renderer.onPosted()
         assertTrue(arrived.await(5, TimeUnit.SECONDS), "capture never arrived")
         return onGl {
             assertNotNull(renderer.render(width / 4, height / 4, 10f)).use {

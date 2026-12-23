@@ -119,7 +119,8 @@ internal class BackdropBlurSourceNode(private var state: BackdropBlurState) :
         if (!isLayerBlurSupported) return drawContent()
         val layer = Snapshot.withoutReadObservation { picture } ?: requireGraphicsContext().createGraphicsLayer().also {
             picture = it
-            state.onSourceMoved()
+            // Observed, this would draw the source again for its own picture.
+            Snapshot.withoutReadObservation(state::onSourceMoved)
         }
         layer.record { this@draw.drawContent() }
         drawLayer(layer)
