@@ -71,7 +71,6 @@ private class ContentBlurNode(var radius: Dp, var clip: Boolean, var progress: (
     }
 }
 
-/** Draws a content blur, keeping the layers it is made of from one frame to the next. */
 internal class ContentBlurPainter(private val graphicsContext: GraphicsContext) {
     private val content = graphicsContext.createGraphicsLayer()
     private val blurred = graphicsContext.createGraphicsLayer()

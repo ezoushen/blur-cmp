@@ -25,7 +25,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.runner.RunWith
 
-/** Paints the left half red and the right half blue. */
 class BackdropTestActivity : Activity() {
     lateinit var root: FrameLayout
 

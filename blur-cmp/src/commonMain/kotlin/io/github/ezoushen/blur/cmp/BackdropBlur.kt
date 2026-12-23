@@ -201,7 +201,6 @@ internal class BackdropBlurNode(
     }
 }
 
-/** Draws a backdrop blur, keeping the layers it is made of from one frame to the next. */
 internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext) {
     private val layers = mutableListOf<GraphicsLayer>()
 
@@ -210,7 +209,6 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         layers.clear()
     }
 
-    /** Fills [scope] with [source] blurred by up to [sigma]; see [backdropBlur] for the rest. */
     fun draw(
         scope: DrawScope,
         sigma: Float,
@@ -301,7 +299,6 @@ internal fun List<BlurLevel>.shareOf(index: Int, sigma: Float): Float {
 
 private const val SIGMA_STEP = 2.5f
 
-/** This gradient over an area of [size], with [color] giving the colour for each blur intensity. */
 internal fun BlurGradientType.brush(size: Size, color: (intensity: Float) -> Color): Brush {
     val stops = Array(GRADIENT_STOPS) { i ->
         val position = i / (GRADIENT_STOPS - 1f)

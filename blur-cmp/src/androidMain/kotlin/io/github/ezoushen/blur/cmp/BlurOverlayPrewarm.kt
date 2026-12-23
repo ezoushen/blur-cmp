@@ -104,7 +104,6 @@ object BlurOverlayPrewarm {
 
     private fun startWorker(appContext: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && BackdropRenderers.available) {
-            // Compiles the same programs, and keeps the renderer for the first overlay to use.
             BackdropRenderers.prewarm(appContext) { ready ->
                 stateRef.set(if (ready) State.COMPLETED else State.FAILED)
             }

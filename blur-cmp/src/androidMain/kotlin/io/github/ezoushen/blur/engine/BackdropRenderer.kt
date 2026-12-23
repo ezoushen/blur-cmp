@@ -53,7 +53,6 @@ internal class BackdropRenderer(private val context: Context) {
     private var height = 0
     private var hasInput = false
 
-    /** The UI thread draws the window into this. */
     @Volatile
     var inputSurface: Surface? = null
         private set
@@ -145,7 +144,6 @@ internal class BackdropRenderer(private val context: Context) {
         }
     }
 
-    /** Ends one presentation's use and keeps the GL state for the next. */
     fun recycle() {
         onInput = null
         hasInput = false

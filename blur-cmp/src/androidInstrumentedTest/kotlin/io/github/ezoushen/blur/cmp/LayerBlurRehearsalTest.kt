@@ -49,7 +49,6 @@ class LayerBlurRehearsalTest {
         assertTrue(slowest < 1_000, "a frame took $slowest ms")
     }
 
-    /** How long the next frame of the window takes to come out of the render thread. */
     private fun drawFrame(): Long {
         val drawn = CountDownLatch(1)
         val start = SystemClock.uptimeMillis()

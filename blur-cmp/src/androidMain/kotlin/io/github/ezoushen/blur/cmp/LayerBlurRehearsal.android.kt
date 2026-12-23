@@ -66,7 +66,6 @@ private suspend fun HardwareRenderer.awaitDraw() = suspendCancellableCoroutine {
         .syncAndDraw()
 }
 
-/** Resumes when the main thread has nothing left to do. */
 private suspend fun awaitIdle() = suspendCancellableCoroutine { continuation ->
     val queue = Looper.myQueue()
     val handler = android.os.MessageQueue.IdleHandler {

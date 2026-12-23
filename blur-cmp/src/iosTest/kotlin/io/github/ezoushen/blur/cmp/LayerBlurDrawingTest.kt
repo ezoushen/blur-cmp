@@ -28,7 +28,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Draws the modifiers for real, over a picture that is red on the left half and blue on the right. */
 @OptIn(ExperimentalComposeUiApi::class)
 class LayerBlurDrawingTest {
     private val halves = Modifier.drawBehind {

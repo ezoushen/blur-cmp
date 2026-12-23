@@ -140,7 +140,6 @@ class IosBlurStateTest {
         },
     )
 
-    /** Whether a screen in a navigation controller hears of a full-screen presentation over it, after [prepare]. */
     private fun isToldWhenCovered(prepare: (host: UIViewController) -> Unit): Boolean {
         val screen = CoveredScreen()
         val host = windowWithRoot(UINavigationController(rootViewController = screen)).rootViewController!!

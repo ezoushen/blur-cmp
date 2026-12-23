@@ -83,7 +83,6 @@ internal class OverlaySurface(
         content.didMoveToParentViewController(container)
     }
 
-    /** False once the window or its root view controller has gone. */
     fun isUsableIn(host: UIViewController): Boolean =
         this.host === host && container.view.window != null && container.view.superview == host.view
 
@@ -131,7 +130,6 @@ internal class OverlaySurface(
         container.removeFromParentViewController()
     }
 
-    /** Whether the surface takes touches; the screen beneath gets them otherwise. */
     fun setInteractionEnabled(enabled: Boolean) = container.view.setUserInteractionEnabled(enabled)
 
     private fun appear(appearing: Boolean) {

@@ -69,7 +69,6 @@ class BackdropRendererTest {
         onGl { BackdropRenderers.release(lower) }
     }
 
-    /** Draws a red left half and a blue right half, and returns them blurred. */
     private fun blurredHalves(renderer: BackdropRenderer, width: Int, height: Int): Bitmap {
         val arrived = CountDownLatch(1)
         onGl { renderer.onInput = arrived::countDown }

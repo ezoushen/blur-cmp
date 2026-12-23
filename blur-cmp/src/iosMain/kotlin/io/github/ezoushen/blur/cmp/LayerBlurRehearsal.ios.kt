@@ -19,7 +19,6 @@ import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_global_queue
 import platform.posix.QOS_CLASS_UTILITY
 
-/** Records the [LayerBlurRehearsal], which is quick, and draws it to nowhere on a background queue. */
 @OptIn(ExperimentalForeignApi::class)
 internal fun rehearseLayerBlurs(graphicsContext: GraphicsContext, text: TextLayoutResult) {
     val pictures = recordEveryBlur(graphicsContext, text)

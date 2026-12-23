@@ -409,7 +409,6 @@ private fun rememberHasSurfaceView(roots: List<View>): Boolean = remember(roots)
     roots.any { root -> SurfaceCapture.findSurfaceViews(root).any { it is SurfaceView } }
 }
 
-/** Uniform blur of the windows below, rendered off the UI thread. */
 @RequiresApi(Build.VERSION_CODES.Q)
 @Composable
 private fun BoxScope.AsyncBackdrop(
@@ -423,7 +422,6 @@ private fun BoxScope.AsyncBackdrop(
 ) {
     val context = LocalContext.current
     val view = remember { AsyncBackdropView(context, sources).apply { canCapture = lowerReadiness == null } }
-    // A frame of other windows is no frame of these.
     var firstFrameReady by remember(sources) { mutableStateOf(false) }
     // Read here, not in the effect: only a read while composing makes the first frame run the effect again.
     val ready = firstFrameReady

@@ -178,7 +178,6 @@ class OpenGLBlur @JvmOverloads constructor(
                 releaseFramebuffers()
                 if (!traced("blur.framebuffers ${width}x$height") { initFramebuffers(width, height) }) return false
 
-                // Only the readback path writes this bitmap.
                 outputBitmap?.recycle()
                 outputBitmap = if (pendingSurface == null) createBitmap(width, height) else createBitmap(1, 1)
 

@@ -40,7 +40,6 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
     private var frame: BlurredFrame? = null
     private var retired: BlurredFrame? = null
     private var session: Session? = null
-    /** From the request until its blurred frame arrives, so waiting for one never starts another. */
     private var captureInFlight = false
     private var recapture = false
     private var shownAt = 0L
