@@ -35,7 +35,7 @@ import platform.UIKit.removeFromParentViewController
 import platform.UIKit.willMoveToParentViewController
 
 /**
- * The native views one overlay shows on, added to [host] as a single child view controller:
+ * The native views one overlay shows on, a single child view controller of [host] while it shows:
  *
  * ```
  * container (plain, transparent UIViewController)
@@ -47,7 +47,9 @@ import platform.UIKit.willMoveToParentViewController
  * one stops capturing.
  *
  * A surface can be parked and shown again. Parked, it stays in the window, because Compose destroys the scene of a view
- * that leaves it, but it is hidden, has no content and holds no full-screen drawable.
+ * that leaves it, but it is hidden, has no content and holds no full-screen drawable. It is no child of [host] then: a
+ * navigation controller takes its last child for the screen on top, and would tell the surface, not that screen, when a
+ * presentation covers it. The screen would go on running underneath, with all its graphics memory.
  */
 @OptIn(ExperimentalForeignApi::class)
 internal class OverlaySurface(
@@ -66,9 +68,7 @@ internal class OverlaySurface(
         container.view.setHidden(true)
         container.view.setFrame(host.view.bounds)
         container.view.setAutoresizingMask(FILL)
-        host.addChildViewController(container)
         host.view.addSubview(container.view)
-        container.didMoveToParentViewController(host)
 
         backdrop.setupInView(container.view)
 
@@ -91,6 +91,8 @@ internal class OverlaySurface(
         backdrop.applyConfig(config)
         backdrop.applyAlpha(alpha)
         setInteractionEnabled(true)
+        host.addChildViewController(container)
+        container.didMoveToParentViewController(host)
         host.view.bringSubviewToFront(container.view)
         container.view.setHidden(false)
     }
@@ -105,6 +107,8 @@ internal class OverlaySurface(
 
     fun park() {
         hideContent()
+        container.willMoveToParentViewController(null)
+        container.removeFromParentViewController()
         container.view.setHidden(true)
         content.view.setAutoresizingMask(UIViewAutoresizingNone)
         content.view.setFrame(PARKED_FRAME)

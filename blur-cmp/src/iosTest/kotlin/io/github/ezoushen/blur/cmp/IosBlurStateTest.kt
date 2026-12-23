@@ -13,9 +13,12 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import platform.CoreGraphics.CGRectMake
+import platform.UIKit.UINavigationController
 import platform.UIKit.UIView
 import platform.UIKit.UIViewController
 import platform.UIKit.UIWindow
+import platform.UIKit.beginAppearanceTransition
+import platform.UIKit.endAppearanceTransition
 
 @OptIn(
     ExperimentalForeignApi::class,
@@ -121,13 +124,49 @@ class IosBlurStateTest {
         assertTrue(container.userInteractionEnabled)
     }
 
+    @Test
+    fun screenLearnsThatItIsCovered() = assertTrue(isToldWhenCovered { })
+
+    @Test
+    fun screenLearnsThatItIsCoveredOverAPreparedSurface() = assertTrue(isToldWhenCovered { host -> pool.prewarm(host) })
+
+    @Test
+    fun screenLearnsThatItIsCoveredOverAClosedSurface() = assertTrue(
+        isToldWhenCovered { host ->
+            val surface = pool.acquire(host)
+            surface.show(BlurOverlayConfig.Default, alpha = 1f)
+            surface.showContent(onDrawn = {}) {}
+            pool.release(surface, host)
+        },
+    )
+
+    /** Whether a screen in a navigation controller hears of a full-screen presentation over it, after [prepare]. */
+    private fun isToldWhenCovered(prepare: (host: UIViewController) -> Unit): Boolean {
+        val screen = CoveredScreen()
+        val host = windowWithRoot(UINavigationController(rootViewController = screen)).rootViewController!!
+        prepare(host)
+        host.beginAppearanceTransition(false, animated = false)
+        host.endAppearanceTransition()
+        return screen.covered
+    }
+
+    private class CoveredScreen : UIViewController(nibName = null, bundle = null) {
+        var covered = false
+
+        override fun viewDidDisappear(animated: Boolean) {
+            super.viewDidDisappear(animated)
+            covered = true
+        }
+    }
+
     private val windows = mutableListOf<UIWindow>()
 
-    private fun windowWithRoot() = UIWindow(frame = CGRectMake(0.0, 0.0, 100.0, 200.0)).apply {
-        rootViewController = UIViewController()
-        setHidden(false)
-        windows += this
-    }
+    private fun windowWithRoot(root: UIViewController = UIViewController()) =
+        UIWindow(frame = CGRectMake(0.0, 0.0, 100.0, 200.0)).apply {
+            rootViewController = root
+            setHidden(false)
+            windows += this
+        }
 
     @Test
     fun replacingStateTransfersReadinessWithoutRecreatingBackdrop() {
