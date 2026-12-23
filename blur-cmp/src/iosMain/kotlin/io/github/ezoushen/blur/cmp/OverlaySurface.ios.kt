@@ -33,6 +33,8 @@ import platform.UIKit.didMoveToParentViewController
 import platform.UIKit.endAppearanceTransition
 import platform.UIKit.removeFromParentViewController
 import platform.UIKit.willMoveToParentViewController
+import kotlin.experimental.ExperimentalNativeApi
+import kotlin.native.ref.WeakReference
 
 /**
  * The native views one overlay shows on, a single child view controller of [host] while it shows:
@@ -51,13 +53,15 @@ import platform.UIKit.willMoveToParentViewController
  * navigation controller takes its last child for the screen on top, and would tell the surface, not that screen, when a
  * presentation covers it. The screen would go on running underneath, with all its graphics memory.
  */
-@OptIn(ExperimentalForeignApi::class)
+@OptIn(ExperimentalForeignApi::class, ExperimentalNativeApi::class)
 internal class OverlaySurface(
-    private val host: UIViewController,
+    host: UIViewController,
     createContent: (@Composable () -> Unit) -> UIViewController = ::transparentComposeViewController,
 ) {
     private class Showing(val onContentDrawn: () -> Unit, val content: @Composable () -> Unit)
 
+    /** Weak, as a parked surface may outlive the screens it was made for. */
+    private val host = WeakReference(host)
     val backdrop = IosBlurState()
     private var showing by mutableStateOf<Showing?>(null)
     private val container = UIViewController(nibName = null, bundle = null)
@@ -84,9 +88,10 @@ internal class OverlaySurface(
     }
 
     fun isUsableIn(host: UIViewController): Boolean =
-        this.host === host && container.view.window != null && container.view.superview == host.view
+        this.host.value == host && container.view.window != null && container.view.superview == host.view
 
     fun show(config: BlurOverlayConfig, alpha: Float) {
+        val host = host.value ?: return
         backdrop.applyConfig(config)
         backdrop.applyAlpha(alpha)
         setInteractionEnabled(true)

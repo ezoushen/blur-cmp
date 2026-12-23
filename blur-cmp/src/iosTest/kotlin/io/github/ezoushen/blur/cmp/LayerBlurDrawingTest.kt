@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -135,6 +136,31 @@ class LayerBlurDrawingTest {
             assertMixed(moved.at(99, 140))
         } finally {
             scene.close()
+        }
+    }
+
+    @Test
+    fun backdropOutlivesEitherOfTwoSourcesThatOverlap() {
+        for (leaving in 0..1) {
+            val shown = mutableStateOf(setOf(leaving))
+            val scene = ImageComposeScene(200, 200) {
+                val state = rememberBackdropBlurState()
+                Box(Modifier.fillMaxSize()) {
+                    for (i in shown.value.sorted()) key(i) { Box(Modifier.fillMaxSize().backdropBlurSource(state).then(halves)) }
+                    Box(Modifier.size(200.dp, 40.dp).backdropBlur(state, 20.dp))
+                }
+            }
+            try {
+                scene.picture(0)
+                shown.value = setOf(0, 1)
+                scene.picture(1)
+                assertMixed(scene.picture(2).at(99, 20))
+                shown.value = setOf(1 - leaving)
+                scene.picture(3)
+                assertMixed(scene.picture(4).at(99, 20))
+            } finally {
+                scene.close()
+            }
         }
     }
 

@@ -17,10 +17,12 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ezoushen.blur.BlurConfig
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.runner.RunWith
@@ -68,13 +70,14 @@ class AsyncBackdropViewTest {
         val view = showBackdrop()
 
         instrumentation.runOnMainSync {
-            view.layoutParams = FrameLayout.LayoutParams(activity.root.width, activity.root.height / 2)
+            view.layoutParams = FrameLayout.LayoutParams(activity.root.width / 2, activity.root.height)
         }
         Thread.sleep(SETTLE_MS)
 
-        val drawn = Bitmap.createBitmap(activity.root.width, activity.root.height / 2, Bitmap.Config.ARGB_8888)
+        val drawn = Bitmap.createBitmap(activity.root.width / 2, activity.root.height, Bitmap.Config.ARGB_8888)
         instrumentation.runOnMainSync { view.draw(Canvas(drawn)) }
-        assertRedThenBlue(drawn)
+        // The left half of the window is all red. The old picture squeezed into it would still end in blue.
+        assertColor(Color.RED, drawn.getPixel(drawn.width * 7 / 8, drawn.height / 2))
     }
 
     @Test
@@ -137,18 +140,20 @@ class AsyncBackdropViewTest {
 
     @Test
     fun aLiveOverlayCapturesNothingWhileItsBlurIsInvisible() {
-        val view = showBackdrop(radius = 0f)
+        val source = addSource()
+        val view = showBackdrop(listOf(source), radius = 0f)
         instrumentation.runOnMainSync { view.live = true }
         Thread.sleep(SETTLE_MS)
-        var draws = 0
-        instrumentation.runOnMainSync {
-            activity.root.addView(object : View(activity) {
-                override fun onDraw(canvas: Canvas) { draws++ }
-            }.apply { setWillNotDraw(false) }, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        val before = source.captures
+        repeat(5) {
+            instrumentation.runOnMainSync(view::invalidate)
+            Thread.sleep(50)
         }
-        Thread.sleep(SETTLE_MS)
+        assertEquals(before, source.captures)
 
-        assertTrue(draws <= 2, "the window was captured $draws times")
+        instrumentation.runOnMainSync { view.setConfig(BlurConfig(radius = 16f)) }
+        Thread.sleep(SETTLE_MS)
+        assertTrue(source.captures > before + 2, "a visible live blur was captured ${source.captures - before} times")
     }
 
     @Test
@@ -164,6 +169,98 @@ class AsyncBackdropViewTest {
 
         instrumentation.runOnMainSync { view.sources = listOf(activity.root) }
         assertTrue(ready.await(5, TimeUnit.SECONDS), "no frame of the new window")
+    }
+
+    @Test
+    fun windowsThatChangeAfterTheFirstCaptureWasRecordedAreCapturedAgain() {
+        val first = addSource(Color.TRANSPARENT)
+        val ready = CountDownLatch(1)
+        lateinit var view: AsyncBackdropView
+        instrumentation.runOnMainSync {
+            view = AsyncBackdropView(activity, listOf(first)).apply {
+                setConfig(BlurConfig(radius = 16f))
+                onFirstFrame = ready::countDown
+            }
+            first.onCaptured = { view.sources = listOf(activity.window.decorView) }
+            activity.root.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }
+
+        assertTrue(ready.await(5, TimeUnit.SECONDS), "no frame of the new windows")
+        assertRedThenBlue(softwareCapture())
+    }
+
+    @Test
+    fun aLiveBlurThatComesBackNeverShowsTheOldScreen() {
+        val source = addSource()
+        val view = showBackdrop(listOf(source))
+        instrumentation.runOnMainSync { view.setConfig(BlurConfig(radius = 0f)) }
+        instrumentation.runOnMainSync { view.live = true }
+        Thread.sleep(SETTLE_MS)
+        val shown = mutableListOf<Int>()
+        instrumentation.runOnMainSync {
+            source.color = Color.GREEN
+            view.canCapture = false
+            view.setConfig(BlurConfig(radius = 16f))
+        }
+        repeat(10) {
+            instrumentation.runOnMainSync { shown += pixelOf(view) }
+            Thread.sleep(30)
+        }
+        instrumentation.runOnMainSync { view.canCapture = true }
+        Thread.sleep(SETTLE_MS)
+
+        assertTrue(shown.none { Color.alpha(it) != 0 }, "showed ${shown.map(Integer::toHexString)}")
+        instrumentation.runOnMainSync { shown += pixelOf(view) }
+        assertTrue(Color.green(shown.last()) > 240, "the fresh capture did not show")
+    }
+
+    @Test
+    fun aBlurWhoseContextIsLostRecovers() {
+        val renderer = onGl { BackdropRenderers.acquire(activity, 200, 400)!!.also(BackdropRenderers::release) }
+        val source = addSource()
+        val view = showBackdrop(listOf(source))
+
+        source.color = Color.BLUE
+        onGl { renderer.blur.release() }
+        instrumentation.runOnMainSync { view.setConfig(BlurConfig(radius = 24f)) }
+        Thread.sleep(SETTLE_MS)
+
+        assertTrue(BackdropRenderers.available, "one failure gave up")
+        instrumentation.runOnMainSync { assertColor(Color.BLUE, pixelOf(view)) }
+    }
+
+    /** Its [draw] runs once when it is added, and then once per capture: the window replays its display list. */
+    private class Source(activity: Activity, var color: Int) : View(activity) {
+        var captures = 0
+        var onCaptured: (() -> Unit)? = null
+
+        override fun draw(canvas: Canvas) {
+            super.draw(canvas)
+            canvas.drawColor(color)
+            captures++
+            onCaptured?.also { onCaptured = null }?.invoke()
+        }
+    }
+
+    private fun addSource(color: Int = Color.RED): Source {
+        val source = Source(activity, color)
+        instrumentation.runOnMainSync {
+            activity.root.addView(source, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }
+        Thread.sleep(SETTLE_MS)
+        return source
+    }
+
+    private fun <T> onGl(block: () -> T): T {
+        val task = FutureTask(block)
+        BackdropRenderers.handler.post(task)
+        return task.get(10, TimeUnit.SECONDS)
+    }
+
+    private fun pixelOf(view: View): Int {
+        val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(picture))
+        return picture.getPixel(view.width / 2, view.height / 2)
     }
 
     private fun showBackdrop(

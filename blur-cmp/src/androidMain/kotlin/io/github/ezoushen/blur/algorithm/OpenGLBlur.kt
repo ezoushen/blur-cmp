@@ -118,6 +118,10 @@ class OpenGLBlur @JvmOverloads constructor(
     private var lastHeight = 0
     private var isInitialized = false
 
+    /** Counts the EGL contexts so far. Textures and a SurfaceTexture attached to one die with it. */
+    internal var contextGeneration = 0
+        private set
+
     private val vertexBuffer: FloatBuffer by lazy {
         ByteBuffer.allocateDirect(QUAD_VERTICES.size * 4)
             .order(ByteOrder.nativeOrder())
@@ -214,6 +218,8 @@ class OpenGLBlur @JvmOverloads constructor(
     }
 
     override fun blur(input: Bitmap, radius: Float): Bitmap {
+        val fullSize = hasOutputSurface() || outputBitmap?.run { width == lastWidth && height == lastHeight } == true
+        if (!fullSize && outputBitmap != null) outputBitmap = createBitmap(lastWidth, lastHeight)
         val output = outputBitmap ?: return input
         val fbs = framebuffers ?: return input
         val texs = textures ?: return input
@@ -510,6 +516,7 @@ class OpenGLBlur @JvmOverloads constructor(
 
         eglConfig = config
         eglContext = ctx
+        contextGeneration++
         return true
     }
 

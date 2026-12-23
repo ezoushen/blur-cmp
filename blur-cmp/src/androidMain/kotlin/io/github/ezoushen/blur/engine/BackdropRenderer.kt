@@ -9,6 +9,7 @@ import android.graphics.ColorSpace
 import android.graphics.HardwareRenderer
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.graphics.RenderNode
 import android.graphics.SurfaceTexture
@@ -46,12 +47,14 @@ internal class BlurredFrame(
  */
 @RequiresApi(Build.VERSION_CODES.Q)
 internal class BackdropRenderer(private val context: Context) {
-    private val blur = OpenGLBlur(context)
+    internal val blur = OpenGLBlur(context)
+    private var contextGeneration = 0
     private var input: SurfaceTexture? = null
     private var output: ImageReader? = null
     private var width = 0
     private var height = 0
-    private var hasInput = false
+    var hasInput = false
+        private set
 
     @Volatile
     var inputSurface: Surface? = null
@@ -59,11 +62,16 @@ internal class BackdropRenderer(private val context: Context) {
 
     var onInput: (() -> Unit)? = null
 
+    /** Called when a capture could not be read. The renderer is of no more use then. */
+    var onFailure: (() -> Unit)? = null
+
     fun resize(w: Int, h: Int): Boolean {
         val inputWidth = (w / CAPTURE_DOWNSCALE).coerceAtLeast(1)
         val inputHeight = (h / CAPTURE_DOWNSCALE).coerceAtLeast(1)
         if (!blur.prepare(context, (w / 4).coerceAtLeast(1), (h / 4).coerceAtLeast(1), 1f)) return false
         if (!blur.supportsExternalInput()) return false
+        if (input == null) contextGeneration = blur.contextGeneration
+        if (hasLostContext) return false
         if (w == width && h == height) return true
         val texture = input ?: SurfaceTexture(blur.getExternalInputTextureId()).also {
             input = it
@@ -85,17 +93,28 @@ internal class BackdropRenderer(private val context: Context) {
         return true
     }
 
+    /** The blur starts over in a new context when it loses one, but [input] is attached to a texture of the old one. */
+    private val hasLostContext get() = blur.contextGeneration != contextGeneration
+
     private fun onFrameAvailable() {
         val texture = input ?: return
-        if (!blur.prepare(context, (width / 4).coerceAtLeast(1), (height / 4).coerceAtLeast(1), 1f)) return
+        val ready = blur.prepare(context, (width / 4).coerceAtLeast(1), (height / 4).coerceAtLeast(1), 1f)
+        if (!ready || hasLostContext) {
+            onFailure?.invoke()
+            return
+        }
         traced("blur.gl.latch") { texture.updateTexImage() }
-        hasInput = true
+        // A picture that arrives between two presentations belongs to neither.
+        hasInput = onInput != null
         onInput?.invoke()
     }
 
-    /** Runs the same passes as the UI-thread pipeline, but waits for the GPU here instead of on the UI thread. */
+    /**
+     * Runs the same passes as the UI-thread pipeline, but waits for the GPU here instead of on the UI thread. Null when
+     * the GPU failed; the renderer is of no more use then.
+     */
     fun render(processWidth: Int, processHeight: Int, radius: Float): BlurredFrame? {
-        if (!hasInput || !blur.prepare(context, processWidth, processHeight, radius)) return null
+        if (!blur.prepare(context, processWidth, processHeight, radius) || hasLostContext) return null
         blur.setExternalInputEnabled(true)
         val reader = output ?: return null
         traced("blur.gl.passes") {
@@ -117,14 +136,12 @@ internal class BackdropRenderer(private val context: Context) {
     fun rehearse() {
         inputSurface?.run {
             val canvas = lockHardwareCanvas()
-            canvas.drawColor(Color.BLACK)
+            canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
             unlockCanvasAndPost(canvas)
         }
-        hasInput = true
         val w = (width / 4).coerceAtLeast(1)
         val h = (height / 4).coerceAtLeast(1)
         for (radius in REHEARSED_RADII) render(w, h, radius)?.use(::drawOnce)
-        hasInput = false
     }
 
     private fun drawOnce(frame: BlurredFrame) {
@@ -146,6 +163,7 @@ internal class BackdropRenderer(private val context: Context) {
 
     fun recycle() {
         onInput = null
+        onFailure = null
         hasInput = false
     }
 
@@ -203,7 +221,7 @@ internal object BackdropRenderers {
         idle = null
         if (traced("blur.gl.resize") { warm.resize(width, height) }) return warm
         warm.release()
-        return null
+        return create(context, width, height)
     }
 
     /** GL thread. */

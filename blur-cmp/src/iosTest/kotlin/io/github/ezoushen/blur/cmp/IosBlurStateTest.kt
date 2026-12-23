@@ -6,10 +6,16 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.autoreleasepool
+import kotlin.experimental.ExperimentalNativeApi
+import kotlin.native.ref.WeakReference
+import kotlin.native.runtime.GC
+import kotlin.native.runtime.NativeRuntimeApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import platform.CoreGraphics.CGRectMake
@@ -24,6 +30,8 @@ import platform.UIKit.endAppearanceTransition
     ExperimentalForeignApi::class,
     BetaInteropApi::class,
     ExperimentalComposeUiApi::class,
+    ExperimentalNativeApi::class,
+    NativeRuntimeApi::class,
 )
 class IosBlurStateTest {
     @Test
@@ -92,6 +100,24 @@ class IosBlurStateTest {
 
         assertNotSame(surface, pool.acquire(otherHost))
         assertTrue(host.view.subviews.isEmpty())
+    }
+
+    @Test
+    fun aClosedSurfaceDoesNotKeepItsHostAlive() {
+        val host = autoreleasepool { closeASurfaceIn(windowWithRoot()) }
+        repeat(3) { GC.collect() }
+
+        assertNull(host.value)
+    }
+
+    private fun closeASurfaceIn(window: UIWindow): WeakReference<UIViewController> {
+        val host = window.rootViewController!!
+        val surface = pool.acquire(host)
+        surface.show(BlurOverlayConfig.Default, alpha = 1f)
+        surface.showContent(onDrawn = {}) {}
+        pool.release(surface, host)
+        window.rootViewController = UIViewController()
+        return WeakReference(host)
     }
 
     @Test

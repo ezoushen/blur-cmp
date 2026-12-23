@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
@@ -67,6 +68,32 @@ class BackdropRendererTest {
         onGl { BackdropRenderers.release(upper) }
         assertSame(lower, onGl { BackdropRenderers.acquire(context, 200, 400) })
         onGl { BackdropRenderers.release(lower) }
+    }
+
+    @Test
+    fun aReusedRendererHasNothingToShowUntilItsNextCapture() {
+        val renderer = onGl { assertNotNull(BackdropRenderers.acquire(context, 200, 400)) }
+        onGl { BackdropRenderers.release(renderer) }
+        onGl { renderer.rehearse() }
+        Thread.sleep(200)
+
+        val reused = onGl { assertNotNull(BackdropRenderers.acquire(context, 200, 400)) }
+        assertSame(renderer, reused)
+        assertFalse(onGl { reused.hasInput })
+        onGl { BackdropRenderers.release(reused) }
+    }
+
+    @Test
+    fun aRendererWhoseContextIsLostIsReplaced() {
+        val lost = onGl { assertNotNull(BackdropRenderers.acquire(context, 200, 400)) }
+        blurredHalves(lost, 200, 400)
+        onGl { lost.blur.release() }
+        onGl { BackdropRenderers.release(lost) }
+
+        val fresh = onGl { assertNotNull(BackdropRenderers.acquire(context, 200, 400)) }
+        assertNotSame(lost, fresh)
+        assertColor(Color.RED, blurredHalves(fresh, 200, 400).getPixel(5, 100))
+        onGl { BackdropRenderers.release(fresh) }
     }
 
     private fun blurredHalves(renderer: BackdropRenderer, width: Int, height: Int): Bitmap {

@@ -12,8 +12,8 @@ import androidx.compose.ui.unit.toSize
 import kotlin.math.ceil
 
 /**
- * Whether [contentBlur] and [backdropBlur] blur on this device. Android can only from version 12 on; before that they
- * draw everything sharp, and a design that relies on the blur needs a fallback.
+ * Whether [contentBlur] and [backdropBlur] blur on this device. Android can only from version 12 on. Before that the
+ * content stays sharp and [backdropBlur] draws nothing, so a design that relies on either needs a fallback.
  */
 val isLayerBlurSupported: Boolean by lazy { BlurEffect(1f, 1f, TileMode.Clamp).isSupported() }
 

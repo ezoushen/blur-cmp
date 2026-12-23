@@ -3,9 +3,11 @@ package io.github.ezoushen.blur.cmp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -42,15 +44,23 @@ import kotlin.math.roundToInt
  */
 @Stable
 class BackdropBlurState internal constructor() {
-    internal var picture: GraphicsLayer? by mutableStateOf(null)
-    internal var source: LayoutCoordinates? = null
-        private set
+    private val sources = mutableStateListOf<BackdropBlurSourceNode>()
     private val effects = mutableListOf<BackdropBlurNode>()
 
-    internal fun onSourcePlaced(coordinates: LayoutCoordinates?) {
-        source = coordinates
-        effects.forEach(BackdropBlurNode::onSourceMoved)
+    /** The newest source that has drawn, as while one screen fades into the next there are two. */
+    internal val source: BackdropBlurSourceNode? get() = sources.lastOrNull { it.picture != null }
+
+    internal fun add(source: BackdropBlurSourceNode) {
+        sources += source
+        onSourceMoved()
     }
+
+    internal fun remove(source: BackdropBlurSourceNode) {
+        sources -= source
+        onSourceMoved()
+    }
+
+    internal fun onSourceMoved() = effects.forEach(BackdropBlurNode::onSourceMoved)
 
     internal fun add(effect: BackdropBlurNode) { effects += effect }
     internal fun remove(effect: BackdropBlurNode) { effects -= effect }
@@ -69,7 +79,8 @@ fun Modifier.backdropBlurSource(state: BackdropBlurState): Modifier = this then 
  * @param gradient How the strength changes across the element; null blurs all of it equally.
  * @param background Drawn under the blurred picture, for a source that is itself see-through.
  * @param tint Drawn over it, fading where the blur does.
- * @see isLayerBlurSupported
+ *
+ * Where [isLayerBlurSupported] is false it draws none of these, only the content.
  */
 fun Modifier.backdropBlur(
     state: BackdropBlurState,
@@ -86,41 +97,44 @@ private data class BackdropBlurSourceElement(val state: BackdropBlurState) :
     override fun InspectorInfo.inspectableProperties() { name = "backdropBlurSource" }
 }
 
-private class BackdropBlurSourceNode(private var state: BackdropBlurState) :
+internal class BackdropBlurSourceNode(private var state: BackdropBlurState) :
     Modifier.Node(),
     DrawModifierNode,
     GlobalPositionAwareModifierNode {
-    private var picture: GraphicsLayer? = null
+    var picture: GraphicsLayer? by mutableStateOf(null)
+        private set
+    var coordinates: LayoutCoordinates? = null
+        private set
+
+    override fun onAttach() = state.add(this)
 
     fun update(newState: BackdropBlurState) {
         if (newState === state) return
-        newState.onSourcePlaced(state.source)
-        newState.picture = picture
-        leave()
+        state.remove(this)
         state = newState
+        state.add(this)
     }
 
     override fun ContentDrawScope.draw() {
         if (!isLayerBlurSupported) return drawContent()
-        val layer = picture ?: requireGraphicsContext().createGraphicsLayer().also {
+        val layer = Snapshot.withoutReadObservation { picture } ?: requireGraphicsContext().createGraphicsLayer().also {
             picture = it
-            state.picture = it
+            state.onSourceMoved()
         }
         layer.record { this@draw.drawContent() }
         drawLayer(layer)
     }
 
-    override fun onGloballyPositioned(coordinates: LayoutCoordinates) = state.onSourcePlaced(coordinates)
-
-    override fun onDetach() {
-        leave()
-        picture?.let(requireGraphicsContext()::releaseGraphicsLayer)
-        picture = null
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        this.coordinates = coordinates
+        state.onSourceMoved()
     }
 
-    private fun leave() {
-        state.picture = null
-        state.onSourcePlaced(null)
+    override fun onDetach() {
+        state.remove(this)
+        picture?.let(requireGraphicsContext()::releaseGraphicsLayer)
+        picture = null
+        coordinates = null
     }
 }
 
@@ -184,13 +198,13 @@ internal class BackdropBlurNode(
 
     /** Both usually move together, and then nothing has to be drawn again. */
     fun onSourceMoved() {
-        val from = state.source?.takeIf { it.isAttached } ?: return
+        val from = state.source?.coordinates?.takeIf { it.isAttached } ?: return
         val to = here?.takeIf { it.isAttached } ?: return
         sourceOffset = to.localPositionOf(from, Offset.Zero)
     }
 
     override fun ContentDrawScope.draw() {
-        val picture = state.picture
+        val picture = state.source?.picture
         if (picture != null && !hasNoArea) {
             val painter = painter ?: BackdropBlurPainter(requireGraphicsContext()).also { painter = it }
             painter.draw(this, blurSigma(radius.toPx()), gradient, background, tint) {

@@ -38,16 +38,19 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
 
     private var config = BlurConfig.Default
     private var frame: BlurredFrame? = null
+    private var frameWasDrawn = false
     private var retired: BlurredFrame? = null
     private var session: Session? = null
     private var captureInFlight = false
     private var recapture = false
+    private var failures = 0
     private var shownAt = 0L
     /** The frame is from before the blur was last invisible, when nothing was captured. */
     private var outdated = false
 
     /** Called when a frame of the current [sources] first shows. */
     var onFirstFrame: (() -> Unit)? = null
+    /** What the latest capture of this session recorded; null before the first. */
     private var capturedSources: List<View>? = null
     private var reportedSources: List<View>? = null
     var live = false
@@ -79,13 +82,14 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
         val appearing = config.radius < MIN_VISIBLE_RADIUS && value.radius >= MIN_VISIBLE_RADIUS
         if (appearing && live && SystemClock.uptimeMillis() - shownAt > OUTDATED_AFTER_MS) outdated = true
         config = value
-        session?.render(value.radius)
+        // Blurring the outdated capture again would show it. The capture that replaces it uses the new radius.
+        if (outdated) session?.radius = value.radius else session?.render(value.radius)
         invalidate()
     }
 
-    /** A capture that has not reached the screen yet already satisfies the request. */
+    /** A first capture that is still to be recorded already satisfies the request. */
     fun requestCapture() {
-        if (frame == null) return
+        if (frame == null && capturedSources == null) return
         recapture = true
         invalidate()
     }
@@ -107,10 +111,21 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
         gl.post { shown.forEach(BlurredFrame::close) }
     }
 
-    private fun endSession() {
-        session?.close()
+    private fun endSession(broken: Boolean = false) {
+        session?.close(broken)
         session = null
         captureInFlight = false
+        capturedSources = null
+    }
+
+    private fun onRenderFailed() {
+        endSession(broken = true)
+        if (failures++ == 0) {
+            recapture = true
+            invalidate()
+        } else {
+            BackdropRenderers.available = false
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -118,6 +133,7 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
         frame?.takeIf { visible && !outdated }?.let {
             bounds.set(0, 0, width, height)
             canvas.drawBitmap(it.bitmap.drawableOn(canvas), null, bounds, paint)
+            frameWasDrawn = true
             config.tintColor?.let { color ->
                 tintPaint.color = color
                 tintPaint.blendMode = config.tintBlendModeOrdinal?.let(BLEND_MODE_VALUES::get) ?: BlendMode.SRC_OVER
@@ -171,10 +187,12 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
 
     private fun show(next: BlurredFrame) {
         captureInFlight = false
-        // The buffer drawn by the previous frame may still be read by the GPU, so it is returned one frame later.
-        retired?.let { old -> gl.post(old::close) }
-        retired = frame
+        failures = 0
+        // The GPU may still read the buffer drawn last, so that one is returned only when a later one was drawn too.
+        val unused = if (frameWasDrawn) retired.also { retired = frame } else frame
+        unused?.let { old -> gl.post(old::close) }
         frame = next
+        frameWasDrawn = false
         shownAt = SystemClock.uptimeMillis()
         outdated = false
         invalidate()
@@ -193,7 +211,7 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
         /** GL thread: a finished frame is waiting for the UI, which bounds the buffers in use. */
         private var awaitingUi = false
         private var stale = false
-        @Volatile private var radius = config.radius
+        @Volatile var radius = config.radius
         @Volatile private var renderQueued = false
 
         fun whenReady(block: (Surface) -> Unit) {
@@ -202,6 +220,7 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
             gl.post {
                 val acquired = BackdropRenderers.acquire(context, w, h)
                 acquired?.onInput = ::draw
+                acquired?.onFailure = ::fail
                 main.postAtFrontOfQueue {
                     when {
                         acquired == null -> BackdropRenderers.available = false
@@ -225,7 +244,7 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
         private fun draw() {
             renderQueued = false
             val current = renderer ?: return
-            if (closed) return
+            if (closed || !current.hasInput) return
             if (awaitingUi) {
                 stale = true
                 return
@@ -235,7 +254,7 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
                 (w / downsample).toInt().coerceAtLeast(1),
                 (h / downsample).toInt().coerceAtLeast(1),
                 radius * (BASELINE_DOWNSAMPLE / downsample),
-            ) ?: return
+            ) ?: return fail()
             awaitingUi = true
             main.postAtFrontOfQueue {
                 if (closed) gl.post(out::close) else show(out)
@@ -249,9 +268,13 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
             }
         }
 
-        fun close() {
+        private fun fail() {
+            main.postAtFrontOfQueue { if (!closed) onRenderFailed() }
+        }
+
+        fun close(broken: Boolean) {
             closed = true
-            renderer?.let { current -> gl.post { BackdropRenderers.release(current) } }
+            renderer?.let { current -> gl.post { if (broken) current.release() else BackdropRenderers.release(current) } }
         }
     }
 
