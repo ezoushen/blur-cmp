@@ -1,12 +1,14 @@
 package io.github.ezoushen.blur.cmp
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
 import android.util.Log
 import io.github.ezoushen.blur.algorithm.OpenGLBlur
+import io.github.ezoushen.blur.engine.BackdropRenderers
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -101,6 +103,13 @@ object BlurOverlayPrewarm {
     }
 
     private fun startWorker(appContext: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && BackdropRenderers.available) {
+            // Compiles the same programs, and keeps the renderer for the first overlay to use.
+            BackdropRenderers.prewarm(appContext) { ready ->
+                stateRef.set(if (ready) State.COMPLETED else State.FAILED)
+            }
+            return
+        }
         val thread = HandlerThread(THREAD_NAME, Process.THREAD_PRIORITY_BACKGROUND)
         thread.start()
         Handler(thread.looper).post {

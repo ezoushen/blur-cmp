@@ -7,7 +7,10 @@ import androidx.compose.ui.ImageComposeScene
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import platform.CoreGraphics.CGRectMake
 import platform.UIKit.UIView
@@ -21,6 +24,24 @@ import platform.UIKit.UIWindow
 )
 class IosBlurStateTest {
     @Test
+    fun lightBlurCapturesFinerThanTheSystemScale() {
+        assertEquals(1.0, backdropCaptureScale(radius = 0f, system = 0.125))
+        assertEquals(0.5, backdropCaptureScale(radius = 2f, system = 0.125))
+        assertEquals(0.25, backdropCaptureScale(radius = 4f, system = 0.125))
+    }
+
+    @Test
+    fun heavyBlurKeepsTheSystemScale() {
+        assertEquals(0.125, backdropCaptureScale(radius = 8f, system = 0.125))
+        assertEquals(0.125, backdropCaptureScale(radius = 20f, system = 0.125))
+    }
+
+    @Test
+    fun captureIsNeverCoarserThanTheSystemScale() {
+        assertEquals(0.5, backdropCaptureScale(radius = 4f, system = 0.5))
+    }
+
+    @Test
     fun readinessTracksBackdropLifecycle() {
         val state = IosBlurState()
 
@@ -30,6 +51,82 @@ class IosBlurStateTest {
 
         state.cleanupBackdrop()
         assertFalse(state.hasBackdrop)
+    }
+
+    @Test
+    fun backdropIsHiddenWhileItWouldBlurNothing() {
+        val target = UIView()
+        val state = IosBlurState()
+
+        state.setupAsBackdrop(target, BlurOverlayConfig(radius = 0f))
+        val backdrop = (target.subviews.single() as UIView).subviews.first() as UIView
+        assertTrue(backdrop.layer.hidden)
+
+        state.applyConfig(BlurOverlayConfig(radius = 1f))
+        assertFalse(backdrop.layer.hidden)
+    }
+
+    /** Compose needs Metal, which a test process does not have, so an empty controller stands in for the content. */
+    private val pool = OverlaySurfacePool { host -> OverlaySurface(host) { UIViewController() } }
+
+    @Test
+    fun closedSurfaceIsHiddenAndReusedInTheSameWindowOnly() {
+        val host = windowWithRoot().rootViewController!!
+        val otherHost = windowWithRoot().rootViewController!!
+
+        val surface = pool.acquire(host)
+        surface.show(BlurOverlayConfig.Default, alpha = 1f)
+        surface.showContent(onDrawn = {}) {}
+        val container = host.view.subviews.single() as UIView
+        assertFalse(container.hidden)
+
+        pool.release(surface, host)
+        assertTrue(container.hidden)
+
+        val reopened = pool.acquire(host)
+        assertSame(surface, reopened)
+        pool.release(reopened, host)
+
+        assertNotSame(surface, pool.acquire(otherHost))
+        assertTrue(host.view.subviews.isEmpty())
+    }
+
+    @Test
+    fun onlyOneClosedSurfaceStaysInTheWindow() {
+        val host = windowWithRoot().rootViewController!!
+        val lower = pool.acquire(host)
+        val upper = pool.acquire(host)
+        assertEquals(2, host.view.subviews.size)
+
+        pool.release(upper, host)
+        pool.release(lower, host)
+        assertEquals(1, host.view.subviews.size)
+        assertSame(upper, pool.acquire(host))
+    }
+
+    @Test
+    fun reopenedSurfaceComesUpInFrontAndTakesTouches() {
+        val host = windowWithRoot().rootViewController!!
+        val surface = pool.acquire(host)
+        surface.show(BlurOverlayConfig.Default, alpha = 1f)
+        surface.showContent(onDrawn = {}) {}
+        surface.setInteractionEnabled(false)
+        val container = host.view.subviews.single() as UIView
+        pool.release(surface, host)
+        host.view.addSubview(UIView())
+
+        pool.acquire(host).show(BlurOverlayConfig.Default, alpha = 1f)
+
+        assertEquals<Any?>(container, host.view.subviews.last())
+        assertTrue(container.userInteractionEnabled)
+    }
+
+    private val windows = mutableListOf<UIWindow>()
+
+    private fun windowWithRoot() = UIWindow(frame = CGRectMake(0.0, 0.0, 100.0, 200.0)).apply {
+        rootViewController = UIViewController()
+        setHidden(false)
+        windows += this
     }
 
     @Test

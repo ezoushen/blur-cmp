@@ -239,7 +239,7 @@ class StackedBlurOverlayTest {
                                 when (blurView) {
                                     is BlurView -> blurView.hasFirstFrame()
                                     is VariableBlurView -> blurView.hasFirstFrame()
-                                    else -> false
+                                    else -> asyncBackdropFrame(blurView) != null
                                 }
                             },
                         )
@@ -251,6 +251,13 @@ class StackedBlurOverlayTest {
                     listOf("lower" to lowerRoot.get(), "upper" to upperRoot.get())
                         .forEach { (layer, root) ->
                             val blurView = requireNotNull(root?.let(::findBlurCaptureView))
+                            if (blurView.isAsyncBackdrop()) {
+                                assertTrue(
+                                    asyncBackdropFrame(blurView)?.config == Bitmap.Config.HARDWARE,
+                                    "$layer stacked backdrop must stay on the GPU instead of using glReadPixels",
+                                )
+                                return@forEach
+                            }
                             val hasTextureOutput = (blurView as ViewGroup).let { parent ->
                                 (0 until parent.childCount).any { index ->
                                     parent.getChildAt(index) is TextureView
@@ -1125,6 +1132,14 @@ class StackedBlurOverlayTest {
                 upperState.get()?.isReady == true
             }
             val blurView = requireNotNull(findBlurCaptureView(requireNotNull(upperRoot.get())))
+            if (blurView.isAsyncBackdrop()) {
+                val roots = blurView.asyncBackdropProperty("getSources") as List<*>
+                assertTrue(
+                    roots.size == 2 && roots.toSet().size == 2 && upperRoot.get() !in roots,
+                    "N-layer dialogs must record each lower window once; roots=$roots",
+                )
+                return
+            }
             val coordinators = capturePrefixCoordinators(blurView)
             val coordinator = coordinators.firstOrNull()
             assertTrue(
@@ -3764,15 +3779,17 @@ class StackedBlurOverlayTest {
                 scenario.onActivity { activity ->
                     val blurView = requireNotNull(findBlurCaptureView(activity.window.decorView))
                     initialBlurView.set(blurView)
-                    assertTrue(
+                    if (!blurView.isAsyncBackdrop()) assertTrue(
                         captureSources(blurView)?.isNotEmpty() == true,
                         "${blurView.javaClass.simpleName} must start with injected capture sources",
                     )
                     useInjectedSources.value = false
                 }
                 composeRule.waitForIdle()
+                // The async backdrop resolves both to the same window, so the frame it shows is still right.
+                val sameWindow = initialBlurView.get().isAsyncBackdrop()
                 assertTrue(
-                    readinessAfterSourceRemoval.get() == 0,
+                    readinessAfterSourceRemoval.get() == if (sameWindow) 1 else 0,
                     "Changing capture sources must close the readiness gate synchronously",
                 )
 
@@ -3782,7 +3799,7 @@ class StackedBlurOverlayTest {
                         blurView === initialBlurView.get(),
                         "Changing platform context must reuse the remembered blur view",
                     )
-                    assertTrue(
+                    if (!sameWindow) assertTrue(
                         captureSources(blurView) == null,
                         "${blurView.javaClass.simpleName} must clear removed capture sources",
                     )
@@ -3917,7 +3934,7 @@ class StackedBlurOverlayTest {
     }
 
     private fun findBlurCaptureView(view: View): View? {
-        if (view is BlurView || view is VariableBlurView) return view
+        if (view is BlurView || view is VariableBlurView || view.isAsyncBackdrop()) return view
         if (view !is ViewGroup) return null
         for (index in 0 until view.childCount) {
             findBlurCaptureView(view.getChildAt(index))?.let { return it }
@@ -3928,7 +3945,7 @@ class StackedBlurOverlayTest {
     private fun View.isLiveBlurView(): Boolean = when (this) {
         is BlurView -> isLive()
         is VariableBlurView -> isLive()
-        else -> false
+        else -> isAsyncBackdrop() && asyncBackdropProperty("getLive") as Boolean
     }
 
     private fun captureSources(blurView: View): List<*>? {
@@ -4556,6 +4573,19 @@ private fun surfaceTextureCapture(view: View): Any {
 private fun blurControllerHasPendingDirty(view: View): Boolean {
     val controller = blurController(view)
     return controller.javaClass.getMethod("hasPendingDirty").invoke(controller) as Boolean
+}
+
+/** blur-cmp's internal view for a uniform backdrop on API 29+, which has no BlurController. */
+private fun View.isAsyncBackdrop(): Boolean = javaClass.simpleName == "AsyncBackdropView"
+
+private fun View.asyncBackdropProperty(getter: String): Any? = javaClass.getMethod(getter).invoke(this)
+
+private fun asyncBackdropFrame(view: View): Bitmap? {
+    val frame = view.javaClass.getDeclaredField("frame").run {
+        isAccessible = true
+        get(view)
+    } ?: return null
+    return frame.javaClass.getMethod("getBitmap").invoke(frame) as Bitmap
 }
 
 private fun blurControllerHasOutputSurface(view: View): Boolean {

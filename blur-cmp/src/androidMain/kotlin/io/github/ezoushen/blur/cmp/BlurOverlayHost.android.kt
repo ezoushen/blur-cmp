@@ -1,9 +1,11 @@
 package io.github.ezoushen.blur.cmp
 
+import android.app.Activity
 import android.graphics.BlendModeColorFilter
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -30,9 +32,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.doOnPreDraw
+import io.github.ezoushen.blur.BlurConfig
 import io.github.ezoushen.blur.BlurPipelineStrategy
 import io.github.ezoushen.blur.capture.BackdropCapturePrefix
 import io.github.ezoushen.blur.capture.BackdropCaptureSource
+import io.github.ezoushen.blur.capture.SurfaceCapture
+import io.github.ezoushen.blur.engine.AsyncBackdropView
+import io.github.ezoushen.blur.engine.BackdropRenderers
 import io.github.ezoushen.blur.view.BlurView
 import io.github.ezoushen.blur.view.VariableBlurView
 
@@ -40,6 +46,9 @@ import io.github.ezoushen.blur.view.VariableBlurView
  * Android BlurOverlayHost using blur-core's native BlurView/VariableBlurView.
  *
  * Rendering pipeline: capture → tint (with blend mode) → blur → render.
+ *
+ * On API 29+ a uniform blur runs off the UI thread ([AsyncBackdropView]), over any number of windows. Gradients,
+ * a tint applied before the blur and windows with a SurfaceView stay on BlurView.
  *
  * Alpha capture strategy:
  * - Fade-in (alpha increasing): live capture stays ON. The blur needs fresh
@@ -170,6 +179,9 @@ actual fun BlurOverlayHost(
             } else {
                 BlurPipelineStrategy.AUTO
             }
+            val backdropRoots = remember(activity, capturePrefix, explicitCaptureSources) {
+                backdropRoots(activity, capturePrefix, explicitCaptureSources)
+            }
             val androidBlurConfig = remember(config, pipelineStrategy) {
                 AndroidGradientMapper.toBlurConfig(config).copy(
                     pipelineStrategy = pipelineStrategy,
@@ -268,6 +280,11 @@ actual fun BlurOverlayHost(
                     backdropStack = backdropStack,
                     content = content,
                 )
+            } else if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && BackdropRenderers.available && isBackdropMode &&
+                backdropRoots.isNotEmpty() && !config.tintsBeforeBlur && !rememberHasSurfaceView(backdropRoots)
+            ) {
+                AsyncBackdrop(state, androidBlurConfig, backdropRoots, backdropLayer, backdropStack, lowerReadiness, content)
             } else {
                 val context = LocalContext.current
                 val blurView = remember {
@@ -371,6 +388,96 @@ actual fun BlurOverlayHost(
             )
         }
     }
+}
+
+private val BlurOverlayConfig.tintsBeforeBlur: Boolean
+    get() = tintColorValue != 0L && tintOrder == TintOrder.PRE_BLUR
+
+/** Root views of the windows this overlay blurs, back to front. */
+private fun backdropRoots(
+    activity: Activity?,
+    prefix: BackdropCapturePrefix?,
+    sources: List<BackdropCaptureSource>?,
+): List<View> = (sources ?: generateSequence(prefix) { it.parent }.map { it.source }.toList().asReversed())
+    .map { it.window?.decorView ?: it.view }
+    .ifEmpty { listOfNotNull(activity?.window?.decorView) }
+    .distinct()
+
+/** Drawing a window leaves a hole where a SurfaceView is, so those windows need the PixelCopy pipeline. */
+@Composable
+private fun rememberHasSurfaceView(roots: List<View>): Boolean = remember(roots) {
+    roots.any { root -> SurfaceCapture.findSurfaceViews(root).any { it is SurfaceView } }
+}
+
+/** Uniform blur of the windows below, rendered off the UI thread. */
+@RequiresApi(Build.VERSION_CODES.Q)
+@Composable
+private fun BoxScope.AsyncBackdrop(
+    state: BlurOverlayState,
+    blurConfig: BlurConfig,
+    sources: List<View>,
+    layer: AndroidBackdropLayer,
+    stack: AndroidBackdropStack?,
+    lowerReadiness: AndroidBackdropReadiness?,
+    content: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val view = remember { AsyncBackdropView(context, sources).apply { canCapture = lowerReadiness == null } }
+    // A frame of other windows is no frame of these.
+    var firstFrameReady by remember(sources) { mutableStateOf(false) }
+    // Read here, not in the effect: only a read while composing makes the first frame run the effect again.
+    val ready = firstFrameReady
+    SideEffect {
+        view.onFirstFrame = {
+            firstFrameReady = true
+            layer.isReady = true
+        }
+        layer.captureView = view
+        layer.isReady = ready
+        state.isReady = ready
+    }
+    DisposableEffect(view) {
+        onDispose {
+            view.onFirstFrame = null
+            view.live = false
+            layer.captureView = null
+            layer.isReady = true
+        }
+    }
+
+    AndroidView(
+        factory = { view },
+        modifier = Modifier.matchParentSize(),
+        update = {
+            it.sources = sources
+            it.setConfig(blurConfig)
+            it.alpha = state.alpha
+        },
+    )
+
+    LaunchedEffect(lowerReadiness, lowerReadiness?.isReady) {
+        if (lowerReadiness?.isReady == true) {
+            // A layer turns ready just before it draws.
+            withFrameNanos {}
+            view.canCapture = true
+            view.requestCapture()
+        }
+    }
+
+    LaunchedEffect(state, state.config.isLive, view) {
+        val isLive = state.config.isLive
+        var previousAlpha = state.alpha
+        snapshotFlow { state.alpha }.collect { alpha ->
+            val fadingOut = alpha < previousAlpha
+            view.live = isLive && alpha > 0f && !fadingOut
+            previousAlpha = alpha
+        }
+    }
+    LaunchedEffect(state.updateTrigger) {
+        if (state.updateTrigger != 0L) view.requestCapture()
+    }
+
+    ContentOverlay(blurView = view, backdropStack = stack, content = content)
 }
 
 private fun BlurView.setBackdropCapture(
@@ -503,6 +610,7 @@ private fun BoxScope.ContentOverlay(
             when (blurView) {
                 is BlurView -> blurView.addExcludedView(container)
                 is VariableBlurView -> blurView.addExcludedView(container)
+                is AsyncBackdropView -> blurView.exclude(container)
             }
             container
         },
@@ -511,6 +619,7 @@ private fun BoxScope.ContentOverlay(
             when (blurView) {
                 is BlurView -> blurView.removeExcludedView(container)
                 is VariableBlurView -> blurView.removeExcludedView(container)
+                is AsyncBackdropView -> blurView.include(container)
             }
         },
     )

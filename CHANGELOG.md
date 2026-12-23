@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+- feat: `Modifier.contentBlur` blurs an element itself, `Modifier.backdropBlur` the part of the screen under it, evenly or
+  along a gradient (Android 12+, iOS)
+- feat: `PrewarmBlurOverlay` prepares the first overlay and the first use of both modifiers while the app is idle
+- feat: `BlurGradientType.verticalTopToBottom` takes an easing
+- perf(android): render uniform window backdrops off the UI thread with one renderer kept warm between overlays, over
+  any number of windows (API 29+)
+- perf(ios): show each overlay on a surface kept from the last one, and load its fonts from the host
+- fix(android): report readiness for an overlay that opens at radius 0, and again when it moves over other windows
+- fix(android): capture nothing while a live overlay is at radius 0
+- fix(ios): capture light blurs at a finer scale, so an overlay no longer opens on a pixelated screen
+- fix(ios): capture nothing at radius 0
+- fix(ios): report readiness once the overlay content has drawn
+- fix: enabling an overlay no longer reports the readiness of its hidden state
+
 ## [0.10.2] — 2026-08-04
 
 - feat: register custom dialog windows for automatic stacked backdrop capture

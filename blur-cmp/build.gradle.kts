@@ -42,6 +42,10 @@ kotlin {
             implementation(libs.cmp.ui)
         }
 
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+
         androidMain.dependencies {
             implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.appcompat)
@@ -63,6 +67,7 @@ kotlin {
 
         iosMain.dependencies {
             // iOS blur views bundled as Swift sources
+            implementation(libs.jetbrains.lifecycle.viewmodel.compose)
         }
 
         iosTest.dependencies {

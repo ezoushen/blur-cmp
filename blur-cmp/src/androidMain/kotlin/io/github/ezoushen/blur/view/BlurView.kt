@@ -24,6 +24,7 @@ import io.github.ezoushen.blur.capture.BackdropCapturePrefix
 import io.github.ezoushen.blur.capture.BackdropCaptureSource
 import io.github.ezoushen.blur.cmp.R
 import io.github.ezoushen.blur.capture.DecorViewCapture
+import io.github.ezoushen.blur.util.traced
 
 /**
  * A View that provides real-time blur effect on the content behind it,
@@ -161,7 +162,7 @@ class BlurView private constructor(
         val updated = if (canUseRenderNode()) {
             renderNodeController?.update() == true
         } else {
-            blurController?.update() == true
+            traced("blur.update") { blurController?.update() == true }
         }
         if (updated) {
             if (canUseRenderNode()) {
@@ -414,6 +415,7 @@ class BlurView private constructor(
             hasFirstFrame = true
             // Reveal the GL output surface now that Android has consumed its
             // first frame (see the zero-alpha initialiser on [blurTextureView]).
+            traced("blur.FIRST_FRAME") { }
             blurTextureView?.alpha = 1f
             firstFrameListener?.onFirstFrame()
         }

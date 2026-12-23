@@ -1,21 +1,25 @@
 package io.github.ezoushen.blur.cmp
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.window.ComposeUIViewController
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
+import platform.Foundation.NSNumber
 import platform.Foundation.NSStringFromClass
 import platform.Foundation.setValue
+import platform.Foundation.valueForKey
 import platform.QuartzCore.CALayer
 import platform.QuartzCore.CATransaction
 import platform.UIKit.UIApplication
@@ -26,13 +30,6 @@ import platform.UIKit.UIView
 import platform.UIKit.UIViewAutoresizingFlexibleHeight
 import platform.UIKit.UIViewAutoresizingFlexibleWidth
 import platform.UIKit.UIViewController
-import platform.UIKit.addChildViewController
-import platform.UIKit.beginAppearanceTransition
-import platform.UIKit.endAppearanceTransition
-import platform.UIKit.childViewControllers
-import platform.UIKit.didMoveToParentViewController
-import platform.UIKit.removeFromParentViewController
-import platform.UIKit.willMoveToParentViewController
 import platform.UIKit.UIVisualEffectView
 import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
@@ -137,18 +134,9 @@ private fun InjectedWindowBlurOverlay(
 /**
  * Default path: fully-integrated, single-window model.
  *
- * Hosts the backdrop and the content together inside one plain-native container
- * [UIViewController], added as a single child VC of the host root VC. The backdrop
- * is a real native view (placement/capture path unchanged from the prior hybrid);
- * the content is a nested [ComposeUIViewController] ordered above the backdrop. No
- * second [UIWindow] and no `keyWindow` mutation, so a modal presented from the host
- * VC covers the content correctly.
- *
- * The container MUST be a plain [UIViewController] (its view is a plain [UIView]) —
- * a [ComposeUIViewController]'s view is itself a Metal surface, and nesting the
- * backdrop inside it would stop the backdrop capturing (see commit 5136288).
+ * The backdrop and the content show together on one [OverlaySurface], a child of the host root VC. No second [UIWindow]
+ * and no `keyWindow` mutation, so a modal presented from the host VC covers the content correctly.
  */
-@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun IntegratedBlurOverlay(
     state: BlurOverlayState,
@@ -157,90 +145,55 @@ private fun IntegratedBlurOverlay(
     content: @Composable () -> Unit,
 ) {
     val config = state.config
-    val blurState = remember { IosBlurState() }
-
-    val contentHolder = remember { ContentHolder() }
-    contentHolder.content = content
+    var surface by remember { mutableStateOf<OverlaySurface?>(null) }
+    var contentDrawn by remember { mutableStateOf(false) }
+    val currentContent by rememberUpdatedState(content)
+    // The content is in a scene of its own, which would load every font the app already has once more.
+    val fonts by rememberUpdatedState(LocalFontFamilyResolver.current)
 
     DisposableEffect(Unit) {
-        val rootVC = findActiveWindowScene()?.keyWindow?.rootViewController
-        val rootView = rootVC?.view
-
-        if (rootVC != null && rootView != null) {
-            // One plain-native container VC; its transparent view sits above the host MetalView.
-            val containerVC = UIViewController(nibName = null, bundle = null)
-            containerVC.view.backgroundColor = UIColor.clearColor
-            containerVC.view.setOpaque(false)
-            containerVC.view.setFrame(rootView.bounds)
-            containerVC.view.setAutoresizingMask(
-                UIViewAutoresizingFlexibleWidth or UIViewAutoresizingFlexibleHeight
-            )
-
-            rootVC.addChildViewController(containerVC)
-            rootView.addSubview(containerVC.view)
-            containerVC.didMoveToParentViewController(rootVC)
-
-            // Backdrop: real native view, inside the container (NOT inside any Compose surface).
-            blurState.setupInView(containerVC.view, config)
-
-            // Content: nested ComposeVC, sibling ABOVE the backdrop within the container.
-            val contentVC = ComposeUIViewController(
-                configure = { opaque = false }
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    contentHolder.content()
-                }
-            }
-            contentVC.view.backgroundColor = UIColor.clearColor
-            contentVC.view.setOpaque(false)
-            contentVC.view.setFrame(containerVC.view.bounds)
-            contentVC.view.setAutoresizingMask(
-                UIViewAutoresizingFlexibleWidth or UIViewAutoresizingFlexibleHeight
-            )
-
-            containerVC.addChildViewController(contentVC)
-            // Balanced, synchronous appearance pair around the view add. UIKit does NOT send
-            // appearance callbacks automatically when a child is added to an already-visible
-            // parent; without the explicit pair the nested ComposeVC's appearance state drifts and
-            // CMP's internal ComposeLayersViewController logs "Unbalanced calls to begin/end
-            // appearance transitions" per present/dismiss — under rapid churn that suspends the
-            // host Compose scene outright (frozen rendering + input). The pair settles the
-            // ComposeVC to "appeared" before anything else runs.
-            contentVC.beginAppearanceTransition(true, animated = false)
-            containerVC.view.addSubview(contentVC.view) // added last → above the backdrop
-            contentVC.endAppearanceTransition()
-            contentVC.didMoveToParentViewController(containerVC)
-
-            blurState.containerViewController = containerVC
-        }
+        val host = findRootViewController()
+        val shown = host?.let(OverlaySurfaces::acquire)
+        shown?.show(config, state.alpha)
+        surface = shown
 
         onDispose {
-            blurState.cleanupIntegrated()
+            if (shown != null) OverlaySurfaces.release(shown, host)
         }
     }
+    LaunchedEffect(surface) {
+        val shown = surface ?: return@LaunchedEffect
+        // The frame that opens the overlay is the caller's; adding the content's first layout to it would miss one.
+        withFrameNanos { }
+        shown.showContent(onDrawn = { contentDrawn = true }) {
+            CompositionLocalProvider(LocalFontFamilyResolver provides fonts) { currentContent() }
+        }
+    }
+    val ready = contentDrawn && surface?.backdrop?.hasBackdrop == true
     SideEffect {
-        state.isReady = blurState.hasBackdrop
+        state.isReady = ready
     }
 
     LaunchedEffect(config) {
-        blurState.applyConfig(config)
+        surface?.backdrop?.applyConfig(config)
     }
 
     LaunchedEffect(state.alpha) {
-        blurState.applyAlpha(state.alpha)
+        surface?.backdrop?.applyAlpha(state.alpha)
     }
 
-    // Touch pass-through: the container view is the UIKit hit-test target for the whole
-    // window while mounted; dropping its userInteractionEnabled releases every touch to
-    // the surface beneath (see BlurOverlayState.isInteractionEnabled).
+    // Touch pass-through: the surface is the UIKit hit-test target for the whole window while
+    // mounted; see BlurOverlayState.isInteractionEnabled.
     LaunchedEffect(state.isInteractionEnabled) {
-        blurState.applyInteractionEnabled(state.isInteractionEnabled)
+        surface?.setInteractionEnabled(state.isInteractionEnabled)
     }
 
     Box(modifier = modifier) {
         background()
     }
 }
+
+internal fun findRootViewController(): UIViewController? = findActiveWindowScene()?.keyWindow?.rootViewController
 
 private fun findActiveWindowScene(): UIWindowScene? {
     val scenes = UIApplication.sharedApplication.connectedScenes
@@ -249,10 +202,6 @@ private fun findActiveWindowScene(): UIWindowScene? {
         if (windowScene.keyWindow != null) return windowScene
     }
     return null
-}
-
-private class ContentHolder {
-    var content: @Composable () -> Unit by mutableStateOf({})
 }
 
 /**
@@ -268,8 +217,6 @@ internal class IosBlurState {
     private val maskCache = IosGradientMaskCache()
     private var isBeforeBlurActive = false
 
-    var containerViewController: UIViewController? = null
-
     internal val hasBackdrop: Boolean
         get() = backdropLayer != null
 
@@ -277,85 +224,53 @@ internal class IosBlurState {
         container?.setAlpha(alpha.toDouble())
     }
 
-    /** Integrated mode: gate ALL touch interception by the native container (and its children). */
-    fun applyInteractionEnabled(enabled: Boolean) {
-        containerViewController?.view?.setUserInteractionEnabled(enabled)
-    }
-
     /**
      * Injected-window mode: adds blur container at index 0 of the target view
      * (beneath the ComposeVC's Metal view).
      */
     fun setupAsBackdrop(targetView: UIView, initialConfig: BlurOverlayConfig) {
-        val cont = UIView(frame = targetView.bounds)
+        targetView.insertSubview(createContainer(targetView), atIndex = 0)
+        applyConfig(initialConfig)
+    }
+
+    /** Default mode: adds blur container as a top-level subview of the parent. */
+    fun setupInView(parentView: UIView) {
+        parentView.addSubview(createContainer(parentView))
+    }
+
+    private fun createContainer(parentView: UIView): UIView {
+        val cont = UIView(frame = parentView.bounds)
         cont.backgroundColor = UIColor.clearColor
         cont.setOpaque(false)
         cont.setUserInteractionEnabled(false)
-        cont.setAutoresizingMask(
-            UIViewAutoresizingFlexibleWidth or UIViewAutoresizingFlexibleHeight
-        )
+        cont.setAutoresizingMask(FILL)
 
         val backdropView = extractBackdropView()
         if (backdropView != null) {
             backdropView.setFrame(cont.bounds)
-            backdropView.setAutoresizingMask(
-                UIViewAutoresizingFlexibleWidth or UIViewAutoresizingFlexibleHeight
-            )
+            backdropView.setAutoresizingMask(FILL)
             cont.addSubview(backdropView)
             backdropLayer = backdropView.layer
 
-            val tint = CALayer()
-            tint.setFrame(cont.layer.bounds)
-            cont.layer.addSublayer(tint)
-            tintLayer = tint
+            // A view, so that it follows the container when the window changes size.
+            val tint = UIView(frame = cont.bounds)
+            tint.setAutoresizingMask(FILL)
+            cont.addSubview(tint)
+            tintLayer = tint.layer
         }
 
-        targetView.insertSubview(cont, atIndex = 0)
         container = cont
-
-        applyConfig(initialConfig)
+        return cont
     }
 
     fun cleanupBackdrop() {
         maskCache.release()
+        captureScale = 0.0
         teardownPreBlend()
         container?.removeFromSuperview()
         container = null
         backdropLayer = null
         tintLayer = null
-    }
-
-    /**
-     * Default mode: adds blur container as a top-level subview of the parent.
-     */
-    fun setupInView(parentView: UIView, initialConfig: BlurOverlayConfig) {
-        val cont = UIView(frame = parentView.bounds)
-        cont.backgroundColor = UIColor.clearColor
-        cont.setOpaque(false)
-        cont.setUserInteractionEnabled(false)
-        cont.setAutoresizingMask(
-            UIViewAutoresizingFlexibleWidth or UIViewAutoresizingFlexibleHeight
-        )
-
-        val backdropView = extractBackdropView()
-        if (backdropView != null) {
-            backdropView.setFrame(cont.bounds)
-            backdropView.setAutoresizingMask(
-                UIViewAutoresizingFlexibleWidth or UIViewAutoresizingFlexibleHeight
-            )
-            cont.addSubview(backdropView)
-            backdropLayer = backdropView.layer
-
-            val tint = CALayer()
-            tint.setFrame(cont.layer.bounds)
-            cont.layer.addSublayer(tint)
-            tintLayer = tint
-        }
-
-        parentView.addSubview(cont)
-        container = cont
-
-        applyConfig(initialConfig)
     }
 
     private fun extractBackdropView(): UIView? {
@@ -380,6 +295,9 @@ internal class IosBlurState {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
+        // An unblurred backdrop looks like the screen beneath it, but still costs a full-screen capture per frame.
+        backdrop.setHidden(config.radius <= 0f)
+
         val gradient = config.gradient
         if (gradient != null && IosBackdropLayerProvider.isValidForVariableBlur) {
             val mask = maskCache.getOrCreate(gradient)
@@ -388,10 +306,12 @@ internal class IosBlurState {
                     radius = config.radius.toDouble(), maskImage = mask
                 )
                 if (filter != null) {
+                    applyCaptureScale(backdrop, FULL_CAPTURE_SCALE_RADIUS)
                     setFilterOnLayer(backdrop, filter)
                 }
             }
         } else {
+            applyCaptureScale(backdrop, config.radius)
             val filter = IosBackdropLayerProvider.createGaussianBlurFilter(
                 radius = config.radius.toDouble()
             )
@@ -402,6 +322,22 @@ internal class IosBlurState {
 
         applyTint(config)
         CATransaction.commit()
+    }
+
+    private var systemCaptureScale: Double? = null
+    private var captureScale = 0.0
+
+    /**
+     * The system captures at an eighth of the screen, which is right for a heavy blur but shows as pixels under a
+     * light one. A light blur captures finer, and the scale steps down once the radius hides the difference.
+     */
+    private fun applyCaptureScale(layer: CALayer, radius: Float) {
+        val system = systemCaptureScale
+            ?: ((layer.valueForKey("scale") as? NSNumber)?.doubleValue ?: return).also { systemCaptureScale = it }
+        val scale = backdropCaptureScale(radius, system)
+        if (scale == captureScale) return
+        captureScale = scale
+        layer.setValue(scale, forKey = "scale")
     }
 
     private fun setFilterOnLayer(layer: CALayer, filter: platform.darwin.NSObject) {
@@ -438,9 +374,7 @@ internal class IosBlurState {
         val cont = container ?: return
         val preBlendView = extractBackdropView() ?: return
         preBlendView.setFrame(cont.bounds)
-        preBlendView.setAutoresizingMask(
-            UIViewAutoresizingFlexibleWidth or UIViewAutoresizingFlexibleHeight
-        )
+        preBlendView.setAutoresizingMask(FILL)
         val zeroFilter = IosBackdropLayerProvider.createGaussianBlurFilter(radius = 0.0)
         if (zeroFilter != null) {
             val arr = platform.Foundation.NSMutableArray(capacity = 1u)
@@ -473,31 +407,17 @@ internal class IosBlurState {
             alpha = ((v ushr 24) and 0xFF) / 255.0,
         )
     }
-
-    /**
-     * Integrated mode teardown: removes the nested content VC, the backdrop, and
-     * the container VC from the host VC tree. Mirrors the add order in reverse.
-     */
-    fun cleanupIntegrated() {
-        cleanupBackdrop()
-        val cvc = containerViewController
-        if (cvc != null) {
-            for (child in cvc.childViewControllers) {
-                (child as? UIViewController)?.let { childVC ->
-                    childVC.willMoveToParentViewController(null)
-                    // Balanced, synchronous disappearance pair (mirrors the add — see
-                    // IntegratedBlurOverlay): UIKit sends nothing automatically for a child view
-                    // removed from a visible parent, and CMP's appearance bookkeeping drifts.
-                    childVC.beginAppearanceTransition(false, animated = false)
-                    childVC.view.removeFromSuperview()
-                    childVC.endAppearanceTransition()
-                    childVC.removeFromParentViewController()
-                }
-            }
-            cvc.willMoveToParentViewController(null)
-            cvc.view.removeFromSuperview()
-            cvc.removeFromParentViewController()
-        }
-        containerViewController = null
-    }
 }
+
+/** Backdrop pixels captured per screen point at [radius]; never coarser than the [system] scale. */
+internal fun backdropCaptureScale(radius: Float, system: Double): Double = when {
+    radius < 2f -> 1.0
+    radius < 4f -> 0.5
+    radius < FULL_CAPTURE_SCALE_RADIUS -> 0.25
+    else -> system
+}.coerceAtLeast(system)
+
+/** From this radius up, the system's own capture scale is indistinguishable from a finer one. */
+private const val FULL_CAPTURE_SCALE_RADIUS = 8f
+
+private val FILL = UIViewAutoresizingFlexibleWidth or UIViewAutoresizingFlexibleHeight

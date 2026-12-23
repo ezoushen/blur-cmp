@@ -1,5 +1,6 @@
 package io.github.ezoushen.blur.algorithm
 
+import io.github.ezoushen.blur.util.traced
 import android.content.Context
 import android.graphics.Bitmap
 import android.hardware.HardwareBuffer
@@ -154,8 +155,8 @@ class OpenGLBlur @JvmOverloads constructor(
 
         try {
             if (!isInitialized) {
-                if (!initEGL()) return false
-                if (!initShaders()) return false
+                if (!traced("blur.eglInit") { initEGL() }) return false
+                if (!traced("blur.shaders") { initShaders() }) return false
                 isInitialized = true
             }
 
@@ -170,15 +171,16 @@ class OpenGLBlur @JvmOverloads constructor(
             // without requiring a dimension change.
             val pending = pendingSurface
             if (pending != null && pending.isValid && windowSurface == null) {
-                createWindowSurface(pending)
+                traced("blur.windowSurface") { createWindowSurface(pending) }
             }
 
             if (lastWidth != width || lastHeight != height) {
                 releaseFramebuffers()
-                if (!initFramebuffers(width, height)) return false
+                if (!traced("blur.framebuffers ${width}x$height") { initFramebuffers(width, height) }) return false
 
+                // Only the readback path writes this bitmap.
                 outputBitmap?.recycle()
-                outputBitmap = createBitmap(width, height)
+                outputBitmap = if (pendingSurface == null) createBitmap(width, height) else createBitmap(1, 1)
 
                 lastWidth = width
                 lastHeight = height
@@ -188,6 +190,27 @@ class OpenGLBlur @JvmOverloads constructor(
         } catch (e: Exception) {
             release()
             return false
+        }
+    }
+
+    /** Blurs the external input into the output surface; [beforeSwap] runs once the last pass is submitted. */
+    internal fun blurToSurface(radius: Float, outWidth: Int, outHeight: Int, beforeSwap: () -> Unit) {
+        surfaceWidth = outWidth
+        surfaceHeight = outHeight
+        val fbs = framebuffers ?: return
+        val texs = textures ?: return
+        val params = calculateBlurParams(radius)
+        performBlurPasses(
+            fbs, texs, params.iterations, params.offset,
+            renderToWindowSurface = true,
+            startTexture = externalInputTexture,
+            useExternalInput = true,
+        )
+        try {
+            beforeSwap()
+            EGL14.eglSwapBuffers(eglDisplay, windowSurface)
+        } finally {
+            makeCurrentOn(eglSurface)
         }
     }
 
@@ -254,7 +277,7 @@ class OpenGLBlur @JvmOverloads constructor(
 
             if (useWindowSurface) {
                 try {
-                    EGL14.eglSwapBuffers(eglDisplay, windowSurface)
+                    traced("blur.swap") { EGL14.eglSwapBuffers(eglDisplay, windowSurface) }
                 } finally {
                     makeCurrentOn(eglSurface)
                 }

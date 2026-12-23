@@ -96,6 +96,41 @@ fun MyScreen() {
 }
 ```
 
+### backdropBlur — a bar over a list
+
+Blurs one part of a screen under another part of the same window, such as a list under a toolbar:
+
+```kotlin
+val blur = rememberBackdropBlurState()
+
+Box {
+    LazyColumn(Modifier.backdropBlurSource(blur)) { /* ... */ }
+
+    TopBar(
+        Modifier.backdropBlur(
+            state = blur,
+            radius = 24.dp,
+            gradient = BlurGradientType.verticalTopToBottom(EaseIn::transform),  // null = even blur
+            background = Color.White.copy(alpha = 0.8f),  // under the blurred picture
+            tint = Color.White.copy(alpha = 0.8f),        // over it, fading with the blur
+        ),
+    )
+}
+```
+
+### contentBlur — blur the element itself
+
+```kotlin
+Scene(Modifier.contentBlur(40.dp) { progress.value })  // read while drawing: no recomposition
+```
+
+Both draw everything sharp where `isLayerBlurSupported` is false (Android 11 and older).
+
+### Prewarming
+
+Call `PrewarmBlurOverlay()` once in the app's root composable. It does the slow one-time work while the app is idle:
+otherwise the first blur does it, and drops frames.
+
 ## Configuration
 
 ### BlurOverlayConfig
