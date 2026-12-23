@@ -856,7 +856,7 @@ class StackedBlurOverlayTest {
                 "Readiness must not reveal an uninitialized black surface; " +
                     "sampled #${revealedBackground.toUInt().toString(16)}",
             )
-            // An opening window fades in, which lowers the contrast too, so wait until it no longer changes.
+            // The first screenshots after opening can have a lower contrast than the finished picture.
             var lastContrast = -1
             val initial = awaitScreenshot {
                 val contrast = centerEdgeContrast(it, yDp = 200)

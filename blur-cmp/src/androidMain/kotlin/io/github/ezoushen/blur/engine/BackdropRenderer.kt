@@ -43,7 +43,7 @@ internal class BlurredFrame(
 }
 
 /**
- * The GL half of one backdrop: captured window in, blurred buffer out. Everything except [inputSurface]
+ * The GL half of one backdrop: captured window in, blurred buffer out. Everything except [inputSurface] and [onPosted]
  * is confined to [BackdropRenderers.handler]'s thread.
  */
 @RequiresApi(Build.VERSION_CODES.Q)
