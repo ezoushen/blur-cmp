@@ -65,6 +65,7 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
         set(value) {
             if (value == field) return
             field = value
+            reportedSources = null
             requestCapture()
         }
 
@@ -84,8 +85,7 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
         val appearing = config.radius < MIN_VISIBLE_RADIUS && value.radius >= MIN_VISIBLE_RADIUS
         if (appearing && live && SystemClock.uptimeMillis() - shownAt > OUTDATED_AFTER_MS) outdated = true
         config = value
-        // Blurring the outdated capture again would show it. The capture that replaces it uses the new radius.
-        if (outdated) session?.radius = value.radius else session?.render(value.radius)
+        session?.render(value.radius)
         invalidate()
     }
 
@@ -222,7 +222,7 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
 
         /** GL thread: no frame of the latest capture has been rendered yet. */
         private var hasNewCapture = false
-        @Volatile var radius = config.radius
+        @Volatile private var radius = config.radius
         @Volatile private var renderQueued = false
 
         fun whenReady(block: (Surface) -> Unit) {

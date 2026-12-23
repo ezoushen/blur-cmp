@@ -8,6 +8,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowManager
@@ -285,6 +287,52 @@ class AsyncBackdropViewTest {
     }
 
     @Test
+    fun windowsThatChangeBackBeforeTheirCaptureAreReportedAgain() {
+        val red = addSource(Color.RED)
+        val green = addSource(Color.GREEN)
+        val view = showBackdrop(listOf(red))
+        val ready = CountDownLatch(1)
+
+        instrumentation.runOnMainSync {
+            view.onFirstFrame = ready::countDown
+            view.sources = listOf(green)
+            view.sources = listOf(red)
+        }
+
+        assertTrue(ready.await(5, TimeUnit.SECONDS), "never ready again")
+    }
+
+    @Test
+    fun aRadiusSetWhileTheReplacingCaptureIsBlurredIsNotLost() {
+        val source = addSource(Color.TRANSPARENT)
+        val view = showBackdrop(listOf(activity.window.decorView, source), radius = 24f)
+        val expected = blueLeftOfTheEdge(view)
+        instrumentation.runOnMainSync { view.setConfig(BlurConfig(radius = 0f)) }
+        instrumentation.runOnMainSync { view.live = true }
+        Thread.sleep(SETTLE_MS)
+
+        val changed = CountDownLatch(1)
+        instrumentation.runOnMainSync {
+            source.onCaptured = {
+                // Holds the finished frame back, so the radius changes after it was rendered and before it shows.
+                Handler(Looper.getMainLooper()).postAtFrontOfQueue {
+                    Thread.sleep(200)
+                    view.setConfig(BlurConfig(radius = 24f))
+                    changed.countDown()
+                }
+            }
+            view.setConfig(BlurConfig(radius = 2f))
+            view.live = false
+            view.requestCapture()
+        }
+        assertTrue(changed.await(5, TimeUnit.SECONDS), "not captured")
+        Thread.sleep(SETTLE_MS)
+
+        val shown = blueLeftOfTheEdge(view)
+        assertTrue(expected > 40 && abs(expected - shown) < 12, "expected $expected, got $shown")
+    }
+
+    @Test
     fun aCaptureThatCannotBeReadIsMadeAgain() {
         val renderer = onGl { BackdropRenderers.acquire(activity, 200, 400)!!.also(BackdropRenderers::release) }
         val source = addSource()
@@ -355,6 +403,13 @@ class AsyncBackdropViewTest {
         }
         assertTrue(ready.await(5, TimeUnit.SECONDS), "no blurred frame")
         return view
+    }
+
+    /** The wider the blur, the more of the blue half reaches the red one. */
+    private fun blueLeftOfTheEdge(view: View): Int {
+        val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        instrumentation.runOnMainSync { view.draw(Canvas(picture)) }
+        return Color.blue(picture.getPixel(view.width / 2 - 20, view.height / 2))
     }
 
     private fun softwareCapture(): Bitmap {
