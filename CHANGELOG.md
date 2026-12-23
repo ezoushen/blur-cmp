@@ -11,6 +11,7 @@
 - perf(ios): show each overlay on a surface kept from the last one, and load its fonts from the host
 - fix(android): report readiness for an overlay that opens at radius 0, and again when it moves over other windows
 - fix(android): capture nothing while a live overlay is at radius 0
+- fix(android): capture again under a static overlay when a `TextureView` below draws its first frame
 - fix(ios): capture light blurs at a finer scale, so an overlay no longer opens on a pixelated screen
 - fix(ios): capture nothing at radius 0
 - fix(ios): report readiness once the overlay content has drawn

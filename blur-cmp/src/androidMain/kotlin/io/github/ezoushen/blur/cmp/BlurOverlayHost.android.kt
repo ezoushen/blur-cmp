@@ -5,7 +5,9 @@ import android.graphics.BlendModeColorFilter
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import android.view.Choreographer
 import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -369,6 +371,9 @@ actual fun BlurOverlayHost(
 
                 blurView
             }
+            if (isBackdropMode && !config.isLive) {
+                RecaptureWhenATextureFirstDraws(state, backdropRoots, above = contentContainer, backdropView)
+            }
             ContentOverlay(
                 blurView = backdropView,
                 backdropStack = backdropStack,
@@ -403,6 +408,75 @@ private fun backdropRoots(
     .ifEmpty { listOfNotNull(activity?.window?.decorView) }
     .distinct()
 
+/** Every SurfaceView and TextureView in [roots], except those in [excluded]. */
+private fun surfacesIn(roots: List<View>, vararg excluded: View): List<View> = roots.flatMap(SurfaceCapture::findSurfaceViews)
+    .filter { view -> generateSequence(view.parent) { it.parent }.none { it is View && it in excluded } }
+
+/** A static overlay captures once, which leaves out a TextureView below whose producer has not drawn yet. */
+@Composable
+private fun RecaptureWhenATextureFirstDraws(state: BlurOverlayState, roots: List<View>, above: View, backdrop: View) {
+    DisposableEffect(state, roots, backdrop) {
+        val choreographer = Choreographer.getInstance()
+        var waiting = emptyList<TextureView>()
+        var checksLeft = 0
+        var checking = false
+
+        fun check() {
+            val (drawn, blank) = waiting.partition { it.hasDrawn }
+            waiting = blank
+            if (drawn.isNotEmpty()) backdrop.requestCapture()
+        }
+
+        fun search() {
+            check()
+            waiting = surfacesIn(roots, above, backdrop).filterIsInstance<TextureView>().filterNot { it.hasDrawn }
+        }
+
+        // The render thread takes the new frame some time after the window starts to draw.
+        lateinit var checkLater: Choreographer.FrameCallback
+        checkLater = Choreographer.FrameCallback {
+            check()
+            checking = waiting.isNotEmpty() && --checksLeft > 0
+            if (checking) choreographer.postFrameCallback(checkLater)
+        }
+        // What appears once the overlay has its picture is not in it, and may be above it. At radius 0 a BlurView is
+        // ready without a picture.
+        val onLayout = ViewTreeObserver.OnGlobalLayoutListener {
+            if (!state.isReady || (backdrop as? BlurView)?.hasFirstFrame() == false) search()
+        }
+        val onPreDraw = ViewTreeObserver.OnPreDrawListener {
+            if (waiting.isNotEmpty()) {
+                checksLeft = FRAMES_TO_WAIT_FOR_A_TEXTURE
+                if (!checking) choreographer.postFrameCallback(checkLater)
+                checking = true
+            }
+            true
+        }
+        search()
+        roots.forEach {
+            it.viewTreeObserver.addOnGlobalLayoutListener(onLayout)
+            it.viewTreeObserver.addOnPreDrawListener(onPreDraw)
+        }
+        onDispose {
+            choreographer.removeFrameCallback(checkLater)
+            roots.forEach {
+                it.viewTreeObserver.removeOnGlobalLayoutListener(onLayout)
+                it.viewTreeObserver.removeOnPreDrawListener(onPreDraw)
+            }
+        }
+    }
+}
+
+private const val FRAMES_TO_WAIT_FOR_A_TEXTURE = 5
+
+private val TextureView.hasDrawn: Boolean get() = (surfaceTexture?.timestamp ?: 0L) != 0L
+
+private fun View.requestCapture() = when (this) {
+    is BlurView -> requestSingleUpdate()
+    is VariableBlurView -> requestSingleUpdate()
+    else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && this is AsyncBackdropView) requestCapture() else Unit
+}
+
 /**
  * Drawing a window leaves a hole where a SurfaceView is, so those windows need the PixelCopy pipeline. Views in
  * [above] cover the blur and do not count. Once found, the answer stays: each change of pipeline shows the screen sharp
@@ -410,11 +484,7 @@ private fun backdropRoots(
  */
 @Composable
 private fun rememberHasSurfaceView(roots: List<View>, above: View): Boolean {
-    fun search() = roots.any { root ->
-        SurfaceCapture.findSurfaceViews(root).any { view ->
-            view is SurfaceView && generateSequence(view.parent) { it.parent }.none { it === above }
-        }
-    }
+    fun search() = surfacesIn(roots, above).any { it is SurfaceView }
 
     var found by remember(roots) { mutableStateOf(search()) }
     DisposableEffect(roots) {

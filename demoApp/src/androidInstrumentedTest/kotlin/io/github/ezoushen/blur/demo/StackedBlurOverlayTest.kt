@@ -65,6 +65,7 @@ import io.github.ezoushen.blur.cmp.LocalBlurOverlayPlatformContext
 import io.github.ezoushen.blur.cmp.RegisterBackdropCaptureSource
 import io.github.ezoushen.blur.cmp.rememberBlurOverlayState
 import io.github.ezoushen.blur.cmp.withTint
+import io.github.ezoushen.blur.cmp.TintOrder
 import io.github.ezoushen.blur.view.BlurView
 import io.github.ezoushen.blur.view.VariableBlurView
 import io.github.ezoushen.blur.view.registerBlurCaptureCompositionOrder
@@ -3582,6 +3583,153 @@ class StackedBlurOverlayTest {
                 awaitScreenshot { isSoftenedEdge(it, yDp = 176) },
                 yDp = 176,
                 context = "Upper static overlay delayed lower TextureView frame",
+            )
+        }
+    }
+
+    @Test
+    fun staticOverlayBlursTheFirstFrameOfATextureViewThatDrawsLate() =
+        assertLateTextureIsBlurred(BlurOverlayConfig(radius = 12f, isLive = false))
+
+    @Test
+    fun staticGradientOverlayBlursTheFirstFrameOfATextureViewThatDrawsLate() = assertLateTextureIsBlurred(
+        BlurOverlayConfig(
+            radius = 12f,
+            gradient = BlurGradientType.verticalTopToBottom(startIntensity = 1f, endIntensity = 1f),
+            isLive = false,
+        ),
+    )
+
+    @Test
+    fun staticOverlayMountedAtRadiusZeroBlursTheFirstFrameOfATextureViewThatDrawsLate() {
+        // Tint before blur selects BlurView, which captures nothing at radius 0.
+        val config = BlurOverlayConfig(
+            radius = 0f,
+            tintColorValue = 0x01000000L,
+            tintOrder = TintOrder.PRE_BLUR,
+            isLive = false,
+        )
+        val state = AtomicReference<BlurOverlayState>()
+        val textureView = AtomicReference<TextureView>()
+        val showTexture = mutableStateOf(false)
+
+        launchEmptyActivity().use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    Box(Modifier.fillMaxSize().background(Color.Blue)) {
+                        if (showTexture.value) {
+                            DelayedTexture(Modifier.offset(x = 32.dp, y = 96.dp).size(160.dp), onReady = textureView::set)
+                        }
+                    }
+                    val overlayState = rememberBlurOverlayState(config)
+                    SideEffect { state.set(overlayState) }
+                    BlurOverlay(state = overlayState, modifier = Modifier.fillMaxSize()) {}
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 10_000) { state.get()?.isReady == true }
+            Thread.sleep(500)
+
+            scenario.onActivity { showTexture.value = true }
+            composeRule.waitUntil(timeoutMillis = 10_000) { textureView.get() != null }
+            Thread.sleep(500)
+            scenario.onActivity { state.get().config = config.copy(radius = 12f) }
+            composeRule.waitForIdle()
+            composeRule.waitUntil(timeoutMillis = 10_000) { state.get().isReady }
+            Thread.sleep(500)
+            scenario.onActivity { drawTextureEdgeMarker(textureView.get()) }
+
+            assertSoftenedEdge(
+                awaitScreenshot { isSoftenedEdge(it, yDp = 176) },
+                yDp = 176,
+                context = "Static overlay mounted at radius 0 over a late TextureView frame",
+            )
+        }
+    }
+
+    @Test
+    fun staticGradientOverlayDoesNotCaptureAgainForItsOwnOutput() {
+        val state = AtomicReference<BlurOverlayState>()
+        val activityRef = AtomicReference<MainActivity>()
+
+        launchEmptyActivity().use { scenario ->
+            scenario.onActivity { activity ->
+                activityRef.set(activity)
+                activity.setContent {
+                    Box(Modifier.fillMaxSize().background(Color.Blue))
+                    val overlayState = rememberBlurOverlayState(
+                        BlurOverlayConfig(radius = 12f, gradient = BlurGradientType.verticalTopToBottom(), isLive = false),
+                    )
+                    SideEffect { state.set(overlayState) }
+                    BlurOverlay(state = overlayState, modifier = Modifier.fillMaxSize()) {}
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 10_000) { state.get()?.isReady == true }
+            Thread.sleep(1_000)
+
+            val view = findBlurCaptureView(activityRef.get().window.decorView) as VariableBlurView
+            val requests = VariableBlurView::class.java.getDeclaredField("captureRequestVersion")
+                .apply { isAccessible = true }
+                .getLong(view)
+            assertTrue(requests == 0L, "the overlay asked for $requests more captures")
+        }
+    }
+
+    @Test
+    fun staticOverlayStaysFrozenWhenATextureViewDrawsAboveIt() {
+        val state = AtomicReference<BlurOverlayState>()
+        val textureView = AtomicReference<TextureView>()
+        val showTexture = mutableStateOf(false)
+
+        launchEmptyActivity().use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    Box(Modifier.fillMaxSize().background(Color.Blue))
+                    val overlayState = rememberBlurOverlayState(BlurOverlayConfig(radius = 12f, isLive = false))
+                    SideEffect { state.set(overlayState) }
+                    BlurOverlay(state = overlayState, modifier = Modifier.fillMaxSize()) {}
+                    if (showTexture.value) DelayedTexture(Modifier.fillMaxSize(), onReady = textureView::set)
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 10_000) { state.get()?.isReady == true }
+
+            scenario.onActivity { showTexture.value = true }
+            composeRule.waitUntil(timeoutMillis = 10_000) { textureView.get() != null }
+            scenario.onActivity { drawTextureEdgeMarker(textureView.get()) }
+            awaitPixel(xFraction = 0.25f, yFraction = 0.5f) { AndroidColor.red(it) > 200 }
+            Thread.sleep(500)
+            scenario.onActivity { showTexture.value = false }
+            composeRule.waitForIdle()
+            Thread.sleep(500)
+
+            val behind = sample(takeScreenshot(), xFraction = 0.25f, yFraction = 0.5f)
+            assertTrue(
+                AndroidColor.blue(behind) > 200 && AndroidColor.red(behind) < 50,
+                "the overlay kept what was above it, #${behind.toUInt().toString(16)}",
+            )
+        }
+    }
+
+    private fun assertLateTextureIsBlurred(config: BlurOverlayConfig) {
+        val textureView = AtomicReference<TextureView>()
+
+        launchEmptyActivity().use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    Box(Modifier.fillMaxSize().background(Color.Blue)) {
+                        DelayedTexture(Modifier.offset(x = 32.dp, y = 96.dp).size(160.dp), onReady = textureView::set)
+                    }
+                    BlurOverlay(state = rememberBlurOverlayState(config), modifier = Modifier.fillMaxSize()) {}
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 10_000) { textureView.get() != null }
+            Thread.sleep(1_000)
+
+            scenario.onActivity { drawTextureEdgeMarker(textureView.get()) }
+
+            assertSoftenedEdge(
+                awaitScreenshot { isSoftenedEdge(it, yDp = 176) },
+                yDp = 176,
+                context = "Static overlay over a late TextureView frame",
             )
         }
     }

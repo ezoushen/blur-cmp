@@ -347,7 +347,7 @@ Uses `CABackdropLayer` extracted from `UIVisualEffectView`:
 1. `CABackdropLayer` captures live window content at the GPU compositor level (zero-copy)
 2. `CAFilter` (gaussianBlur or variableBlur) applies blur natively
 3. Blur overlay is added to `rootViewController.view` above CMP's MetalView
-4. Content renders in a separate transparent `UIWindow` via `ComposeUIViewController(opaque = false)`
+4. Content renders above it in the same window, in a transparent `ComposeUIViewController(opaque = false)`
 
 ## Requirements
 
