@@ -26,7 +26,7 @@ internal expect val blursReducedCopies: Boolean
 /** Compose turns a blur radius into the standard deviation of its Gaussian this way on every platform. */
 internal fun blurSigma(radiusPx: Float): Float = SIGMA_PER_RADIUS * radiusPx + 0.5f
 
-private fun blurRadius(sigma: Float): Float = ((sigma - 0.5f) / SIGMA_PER_RADIUS).coerceAtLeast(0f)
+internal fun blurRadius(sigma: Float): Float = ((sigma - 0.5f) / SIGMA_PER_RADIUS).coerceAtLeast(0f)
 
 /**
  * Draws [picture], [size] pixels large, blurred by [sigma]. The blur runs on a copy at about [scale], in this layer.

@@ -15,6 +15,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -41,12 +42,35 @@ class LayerBlurRehearsalTest {
     fun noWindowWaitsWhileEveryBlurIsDrawn() {
         val fonts = createFontFamilyResolver(activity)
         val text = TextMeasurer(fonts, Density(1f), LayoutDirection.Ltr).measure("Aa")
-        val rehearsal = scope.launch { rehearseLayerBlurs(GraphicsContext(activity.root), text) }
+        val rehearsal = scope.launch { rehearseLayerBlurs(activity.root, GraphicsContext(activity.root), text) }
         var slowest = 0L
         while (rehearsal.isActive) slowest = maxOf(slowest, drawFrame())
         slowest = maxOf(slowest, drawFrame())
 
         assertTrue(slowest < 1_000, "a frame took $slowest ms")
+    }
+
+    @Test
+    fun fastAnimationsHaveNoPauseAndSlowOnesDo() {
+        val pause = scope.launch { activity.root.awaitPause() }
+        drawFrames(every = 16)
+        assertFalse(pause.isCompleted, "resumed between two frames of a fast animation")
+
+        drawFrames(every = 70)
+        assertTrue(pause.isCompleted, "did not resume between two frames of a slow animation")
+    }
+
+    @Test
+    fun aStillScreenIsAPause() {
+        val pause = scope.launch { activity.root.awaitPause() }
+        Thread.sleep(500)
+
+        assertTrue(pause.isCompleted)
+    }
+
+    private fun drawFrames(every: Long) = repeat(20) {
+        instrumentation.runOnMainSync(activity.root::invalidate)
+        Thread.sleep(every)
     }
 
     private fun drawFrame(): Long {
