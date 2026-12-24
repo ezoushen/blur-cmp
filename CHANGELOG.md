@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-12-24
+
 - feat: `Modifier.contentBlur` blurs an element itself, `Modifier.backdropBlur` the part of the screen under it, evenly or
   along a gradient (Android 12+, iOS)
 - feat: `PrewarmBlurOverlay` prepares the first overlay and the first use of both modifiers while the app is idle
@@ -16,6 +18,12 @@
 - fix(ios): capture nothing at radius 0
 - fix(ios): report readiness once the overlay content has drawn
 - fix: enabling an overlay no longer reports the readiness of its hidden state
+
+## [0.10.3] — 2026-08-04
+
+- feat(android): let `BlurOverlay` register its hosting capture source automatically
+- fix(android): coalesce legacy registrations without duplicating backdrop layers
+- test(android): cover three-window automatic stacked blur capture
 
 ## [0.10.2] — 2026-08-04
 
