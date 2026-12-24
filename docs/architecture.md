@@ -26,7 +26,7 @@
 ```
 
 The two platforms use **fundamentally different strategies**:
-- **Android**: GPU capture (SurfaceTexture/lockHardwareCanvas) → Kawase blur (OpenGL ES 2.0) → glReadPixels → View draw. API 31+: RenderNode + RenderEffect path.
+- **Android**: GPU capture (SurfaceTexture/lockHardwareCanvas) → Kawase blur (OpenGL ES 2.0) → View draw. Uniform `BlurOverlay` backdrops on API 29+ blur on a GL thread (Section 2.0.1). API 31+: RenderNode + RenderEffect path for a standalone `BlurView`.
 - **iOS**: Zero-copy GPU compositor capture via private `CABackdropLayer`
 
 ---
@@ -95,6 +95,30 @@ pipeline at all. Supports all blend modes via `createChainEffect()`.
 Falls through to Kawase pipeline (Section 2.1+) when:
 - API < 31
 - Gradient/variable blur (no RenderEffect mask support)
+
+### 2.0.1 Off-UI-Thread Path (API 29+, uniform `BlurOverlay` backdrop)
+
+```
+  UI thread   AsyncBackdropView.onDraw → capture(): replay the windows below into the
+              renderer's input Surface, at half size, with the overlay itself hidden
+                       │  SurfaceTexture
+                       ▼
+  GL thread   BackdropRenderer: updateTexImage → Dual Kawase passes → glFinish → swap
+                       │  ImageReader → HardwareBuffer → Bitmap.wrapHardwareBuffer
+                       ▼
+  UI thread   show(): draw the finished bitmap, then the tint
+```
+
+- `BackdropRenderers` owns the GL thread and keeps one idle renderer between overlays, until the app goes to the
+  background.
+- A buffer returns to its renderer only once a later one has been drawn, as the GPU may still read it.
+- A changed radius blurs the last capture again. Only a live overlay, `requestUpdate()`, a new size or other windows
+  below lead to another capture.
+- When a render fails, for example because the GL context is lost, the overlay starts over with a new renderer. After a
+  second failure in a row every overlay uses the path in Section 2.1.
+
+Section 2.1 also applies on API 24–28 and to gradients, `TintOrder.PRE_BLUR` and windows with a `SurfaceView`, which
+only `PixelCopy` can capture.
 
 ### 2.1 Component Stack
 
@@ -416,7 +440,8 @@ supports that target.
   │                     │ Dual Kawase shader   │ gaussianBlur /       │
   │                     │                      │ variableBlur         │
   ├─────────────────────┼──────────────────────┼──────────────────────┤
-  │ CPU copies          │ 2 (capture + read)   │ 0 (zero-copy)       │
+  │ CPU copies          │ 0 off the UI thread, │ 0 (zero-copy)       │
+  │                     │ else 2               │                      │
   ├─────────────────────┼──────────────────────┼──────────────────────┤
   │ Content overlay     │ ComposeView in       │ Nested ComposeVC in  │
   │                     │ FrameLayout          │ container VC, same   │

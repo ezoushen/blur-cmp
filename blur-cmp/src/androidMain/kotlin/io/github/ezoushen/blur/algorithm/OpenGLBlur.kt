@@ -117,6 +117,10 @@ class OpenGLBlur @JvmOverloads constructor(
     private var lastHeight = 0
     private var isInitialized = false
 
+    /** Counts the EGL contexts so far. Textures and a SurfaceTexture attached to one die with it. */
+    internal var contextGeneration = 0
+        private set
+
     private val vertexBuffer: FloatBuffer by lazy {
         ByteBuffer.allocateDirect(QUAD_VERTICES.size * 4)
             .order(ByteOrder.nativeOrder())
@@ -178,7 +182,7 @@ class OpenGLBlur @JvmOverloads constructor(
                 if (!initFramebuffers(width, height)) return false
 
                 outputBitmap?.recycle()
-                outputBitmap = createBitmap(width, height)
+                outputBitmap = if (pendingSurface == null) createBitmap(width, height) else createBitmap(1, 1)
 
                 lastWidth = width
                 lastHeight = height
@@ -191,7 +195,31 @@ class OpenGLBlur @JvmOverloads constructor(
         }
     }
 
+    /** Blurs the external input into the output surface; [beforeSwap] runs once the last pass is submitted. */
+    internal fun blurToSurface(radius: Float, outWidth: Int, outHeight: Int, beforeSwap: () -> Unit) {
+        surfaceWidth = outWidth
+        surfaceHeight = outHeight
+        val fbs = framebuffers ?: return
+        val texs = textures ?: return
+        val params = calculateBlurParams(radius)
+        val drawn = performBlurPasses(
+            fbs, texs, params.iterations, params.offset,
+            renderToWindowSurface = true,
+            startTexture = externalInputTexture,
+            useExternalInput = true,
+        )
+        if (!drawn) return
+        try {
+            beforeSwap()
+            EGL14.eglSwapBuffers(eglDisplay, windowSurface)
+        } finally {
+            makeCurrentOn(eglSurface)
+        }
+    }
+
     override fun blur(input: Bitmap, radius: Float): Bitmap {
+        val fullSize = hasOutputSurface() || outputBitmap?.run { width == lastWidth && height == lastHeight } == true
+        if (!fullSize && outputBitmap != null) outputBitmap = createBitmap(lastWidth, lastHeight)
         val output = outputBitmap ?: return input
         val fbs = framebuffers ?: return input
         val texs = textures ?: return input
@@ -286,11 +314,12 @@ class OpenGLBlur @JvmOverloads constructor(
      * @param startTexture Texture to use as initial input (instead of texs[0])
      * @param useExternalInput If true, use downsampleExternalProgram and GL_TEXTURE_EXTERNAL_OES
      *                         for the first downsample pass, then switch to regular program
+     * @return False when the window surface could not be bound, and nothing was drawn to it
      */
     private fun performBlurPasses(fbs: IntArray, texs: IntArray, iterations: Int, offset: Float,
                                   renderToWindowSurface: Boolean = false,
                                   startTexture: Int = 0,
-                                  useExternalInput: Boolean = false) {
+                                  useExternalInput: Boolean = false): Boolean {
         var currentTexture = if (startTexture != 0) startTexture else texs[0]
         var currentWidth = lastWidth
         var currentHeight = lastHeight
@@ -340,7 +369,7 @@ class OpenGLBlur @JvmOverloads constructor(
             if (i == 0 && renderToWindowSurface) {
                 // Last pass: render directly to window surface's default FBO.
                 // Viewport must match TextureView size so blur upscales to fill.
-                if (!makeCurrentOn(windowSurface)) return
+                if (!makeCurrentOn(windowSurface)) return false
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
                 val vw = if (surfaceWidth > 0) surfaceWidth else targetWidth
                 val vh = if (surfaceHeight > 0) surfaceHeight else targetHeight
@@ -368,6 +397,7 @@ class OpenGLBlur @JvmOverloads constructor(
             currentWidth = targetWidth
             currentHeight = targetHeight
         }
+        return true
     }
 
     /**
@@ -488,6 +518,7 @@ class OpenGLBlur @JvmOverloads constructor(
 
         eglConfig = config
         eglContext = ctx
+        contextGeneration++
         return true
     }
 

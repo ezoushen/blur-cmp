@@ -96,6 +96,42 @@ fun MyScreen() {
 }
 ```
 
+### backdropBlur — a bar over a list
+
+Blurs one part of a screen under another part of the same window, such as a list under a toolbar:
+
+```kotlin
+val blur = rememberBackdropBlurState()
+
+Box {
+    LazyColumn(Modifier.backdropBlurSource(blur)) { /* ... */ }
+
+    TopBar(
+        Modifier.backdropBlur(
+            state = blur,
+            radius = 24.dp,
+            gradient = BlurGradientType.verticalTopToBottom(EaseIn::transform),  // null = even blur
+            background = Color.White.copy(alpha = 0.8f),  // under the blurred picture
+            tint = Color.White.copy(alpha = 0.8f),        // over it, fading with the blur
+        ),
+    )
+}
+```
+
+### contentBlur — blur the element itself
+
+```kotlin
+Scene(Modifier.contentBlur(40.dp) { progress.value })  // read while drawing: no recomposition
+```
+
+Neither blurs where `isLayerBlurSupported` is false (Android 11 and older). The content stays sharp there, and
+`backdropBlur` draws nothing at all, not even its `background` and `tint`, so give the bar a background of its own.
+
+### Prewarming
+
+Call `PrewarmBlurOverlay()` once in the app's root composable. It does the slow one-time work while the app is idle:
+otherwise the first blur does it, and drops frames.
+
 ## Configuration
 
 ### BlurOverlayConfig
@@ -251,7 +287,17 @@ blurState.requestUpdate()
 
 ### Android
 
-Uses `BlurView` / `VariableBlurView` hosted via `AndroidView`:
+A `BlurOverlay` with a uniform blur renders off the UI thread on API 29+:
+
+1. **Capture**: the UI thread records the windows below into a `SurfaceTexture`, at half size
+2. **Blur**: OpenGL ES 2.0 Dual Kawase on a GL thread shared by all overlays, one renderer each
+3. **Output**: a hardware buffer, drawn without a copy
+
+One renderer stays warm between overlays until the app goes to the background.
+
+Everything else uses `BlurView` / `VariableBlurView` hosted via `AndroidView`: API 24–28, gradients, a tint blended
+before the blur, windows with a `SurfaceView`, and devices where the renderer fails. An open overlay moves over when a
+`SurfaceView` appears below it:
 
 1. **Capture**: SurfaceTexture GPU capture via `lockHardwareCanvas` (API 26+), or software canvas fallback
 2. **Blur**: OpenGL ES 2.0 Dual Kawase with shared downsample chain (~5ms on Pixel 9)
@@ -301,7 +347,7 @@ Uses `CABackdropLayer` extracted from `UIVisualEffectView`:
 1. `CABackdropLayer` captures live window content at the GPU compositor level (zero-copy)
 2. `CAFilter` (gaussianBlur or variableBlur) applies blur natively
 3. Blur overlay is added to `rootViewController.view` above CMP's MetalView
-4. Content renders in a separate transparent `UIWindow` via `ComposeUIViewController(opaque = false)`
+4. Content renders above it in the same window, in a transparent `ComposeUIViewController(opaque = false)`
 
 ## Requirements
 

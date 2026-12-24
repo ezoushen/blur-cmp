@@ -15,7 +15,14 @@ import androidx.compose.runtime.setValue
 class BlurOverlayState internal constructor(initialConfig: BlurOverlayConfig) {
     var config: BlurOverlayConfig by mutableStateOf(initialConfig)
 
-    var isEnabled: Boolean by mutableStateOf(true)
+    private var enabledState by mutableStateOf(true)
+    var isEnabled: Boolean
+        get() = enabledState
+        set(value) {
+            // A hidden overlay counts as ready, which says nothing about the one about to be mounted.
+            if (value && !enabledState) isReady = false
+            enabledState = value
+        }
 
     var alpha: Float by mutableStateOf(1f)
 

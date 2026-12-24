@@ -1,19 +1,25 @@
 package io.github.ezoushen.blur.cmp
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
 import android.util.Log
 import io.github.ezoushen.blur.algorithm.OpenGLBlur
+import io.github.ezoushen.blur.engine.BackdropRenderers
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Off-main-thread GL pipeline prewarmer for the Android backdrop blur path.
  *
- * Compiles + links the same GLSL programs that
+ * On API 29+ it creates the renderer the next [BlurOverlay] will use, sized
+ * for the full screen, and runs every pass on it once. The renderer stays
+ * allocated until an overlay takes it or the app goes to the background.
+ *
+ * Before API 29 it compiles + links the same GLSL programs that
  * [io.github.ezoushen.blur.algorithm.OpenGLBlur] uses at runtime, against
  * the same EGL config and ES context version, so the system shader-binary
  * cache (`EGL_ANDROID_blob_cache`) is populated before any [BlurOverlay]
@@ -24,18 +30,17 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * Design constraints honored:
  * - Idempotent. Multiple calls (any thread) collapse to one warmup run.
- * - Off the main thread. All EGL/GLES work happens on a dedicated
+ * - Off the main thread. All EGL/GLES work happens on the overlays' own GL
+ *   thread on API 29+, at display priority, and otherwise on a dedicated
  *   [HandlerThread] at [Process.THREAD_PRIORITY_BACKGROUND].
  * - Does not extend app launch. Worker start is deferred via
  *   [android.os.MessageQueue.IdleHandler]; a [Handler.postDelayed]
  *   fallback fires at 750 ms so continuous launch animations cannot
  *   starve the warmup indefinitely.
- * - Race-safe with concurrent [BlurOverlay] creation. Worker uses its
- *   own EGL context on its own thread; the runtime path's EGL context
- *   is unaffected.
- * - Runtime-gated. If the device's EGL implementation does not advertise
- *   `EGL_ANDROID_blob_cache` the warmup terminates early and reports
- *   FAILED — the runtime path still works exactly as before.
+ * - Race-safe with concurrent [BlurOverlay] creation. An overlay opened
+ *   meanwhile waits for the renderer on API 29+. Before that the worker
+ *   uses its own EGL context on its own thread, and the runtime path's
+ *   EGL context is unaffected.
  * - Fail-open. Any exception inside the worker is caught, the worker
  *   tears down its GL state in reverse construction order, and the
  *   caller sees only a state transition to FAILED.
@@ -101,6 +106,12 @@ object BlurOverlayPrewarm {
     }
 
     private fun startWorker(appContext: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && BackdropRenderers.available) {
+            BackdropRenderers.prewarm(appContext) { ready ->
+                stateRef.set(if (ready) State.COMPLETED else State.FAILED)
+            }
+            return
+        }
         val thread = HandlerThread(THREAD_NAME, Process.THREAD_PRIORITY_BACKGROUND)
         thread.start()
         Handler(thread.looper).post {

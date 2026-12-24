@@ -66,6 +66,16 @@ sealed class BlurGradientType {
             endIntensity = endIntensity,
         )
 
+        /** The same, losing intensity along [easing] instead of evenly; pass an easing's `transform`. */
+        fun verticalTopToBottom(easing: (Float) -> Float) = Linear(
+            stops = List(EASED_STOPS) { i ->
+                val position = i / (EASED_STOPS - 1f)
+                Stop(position, 1f - easing(position))
+            },
+        )
+
+        private const val EASED_STOPS = 20
+
         /** Spotlight: clear center, blurred edges. */
         fun spotlight(
             centerX: Float = 0.5f,

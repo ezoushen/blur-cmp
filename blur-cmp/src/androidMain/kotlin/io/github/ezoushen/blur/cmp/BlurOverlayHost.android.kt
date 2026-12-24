@@ -1,11 +1,16 @@
 package io.github.ezoushen.blur.cmp
 
+import android.app.Activity
 import android.graphics.BlendModeColorFilter
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import android.view.Choreographer
+import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
@@ -30,9 +35,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.doOnPreDraw
+import io.github.ezoushen.blur.BlurConfig
 import io.github.ezoushen.blur.BlurPipelineStrategy
 import io.github.ezoushen.blur.capture.BackdropCapturePrefix
 import io.github.ezoushen.blur.capture.BackdropCaptureSource
+import io.github.ezoushen.blur.capture.SurfaceCapture
+import io.github.ezoushen.blur.engine.AsyncBackdropView
+import io.github.ezoushen.blur.engine.BackdropRenderers
 import io.github.ezoushen.blur.view.BlurView
 import io.github.ezoushen.blur.view.VariableBlurView
 
@@ -40,6 +49,9 @@ import io.github.ezoushen.blur.view.VariableBlurView
  * Android BlurOverlayHost using blur-core's native BlurView/VariableBlurView.
  *
  * Rendering pipeline: capture → tint (with blend mode) → blur → render.
+ *
+ * On API 29+ a uniform blur runs off the UI thread ([AsyncBackdropView]), over any number of windows. Gradients,
+ * a tint applied before the blur and windows with a SurfaceView stay on BlurView.
  *
  * Alpha capture strategy:
  * - Fade-in (alpha increasing): live capture stays ON. The blur needs fresh
@@ -170,14 +182,18 @@ actual fun BlurOverlayHost(
             } else {
                 BlurPipelineStrategy.AUTO
             }
+            val backdropRoots = remember(activity, capturePrefix, explicitCaptureSources) {
+                backdropRoots(activity, capturePrefix, explicitCaptureSources)
+            }
             val androidBlurConfig = remember(config, pipelineStrategy) {
                 AndroidGradientMapper.toBlurConfig(config).copy(
                     pipelineStrategy = pipelineStrategy,
                 )
             }
 
-            if (gradient != null) {
-                val context = LocalContext.current
+            val context = LocalContext.current
+            val contentContainer = remember { FrameLayout(context) }
+            val backdropView: View = if (gradient != null) {
                 val blurView = remember {
                     VariableBlurView(context).apply {
                         if (isBackdropMode) {
@@ -263,13 +279,14 @@ actual fun BlurOverlayHost(
                     if (state.updateTrigger != 0L) blurView.requestSingleUpdate()
                 }
 
-                ContentOverlay(
-                    blurView = blurView,
-                    backdropStack = backdropStack,
-                    content = content,
-                )
+                blurView
+            } else if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && BackdropRenderers.available && isBackdropMode &&
+                backdropRoots.isNotEmpty() && !config.tintsBeforeBlur &&
+                !rememberHasSurfaceView(backdropRoots, above = contentContainer)
+            ) {
+                asyncBackdrop(state, androidBlurConfig, backdropRoots, backdropLayer, lowerReadiness)
             } else {
-                val context = LocalContext.current
                 val blurView = remember {
                     // Backdrop blur captures the DecorView every frame. The
                     // RenderNode path's syncAndDraw blocks the main thread for
@@ -352,12 +369,17 @@ actual fun BlurOverlayHost(
                     if (state.updateTrigger != 0L) blurView.requestSingleUpdate()
                 }
 
-                ContentOverlay(
-                    blurView = blurView,
-                    backdropStack = backdropStack,
-                    content = content,
-                )
+                blurView
             }
+            if (isBackdropMode && !config.isLive) {
+                RecaptureWhenATextureFirstDraws(state, backdropRoots, above = contentContainer, backdropView)
+            }
+            ContentOverlay(
+                blurView = backdropView,
+                backdropStack = backdropStack,
+                content = content,
+                container = contentContainer,
+            )
         } else {
             SideEffect {
                 backdropLayer.captureView = null
@@ -371,6 +393,172 @@ actual fun BlurOverlayHost(
             )
         }
     }
+}
+
+private val BlurOverlayConfig.tintsBeforeBlur: Boolean
+    get() = tintColorValue != 0L && tintOrder == TintOrder.PRE_BLUR
+
+/** Root views of the windows this overlay blurs, back to front. */
+private fun backdropRoots(
+    activity: Activity?,
+    prefix: BackdropCapturePrefix?,
+    sources: List<BackdropCaptureSource>?,
+): List<View> = (sources ?: generateSequence(prefix) { it.parent }.map { it.source }.toList().asReversed())
+    .map { it.window?.decorView ?: it.view }
+    .ifEmpty { listOfNotNull(activity?.window?.decorView) }
+    .distinct()
+
+/** Every SurfaceView and TextureView in [roots], except those in [excluded]. */
+private fun surfacesIn(roots: List<View>, vararg excluded: View): List<View> = roots.flatMap(SurfaceCapture::findSurfaceViews)
+    .filter { view -> generateSequence(view.parent) { it.parent }.none { it is View && it in excluded } }
+
+/** A static overlay captures once, which leaves out a TextureView below whose producer has not drawn yet. */
+@Composable
+private fun RecaptureWhenATextureFirstDraws(state: BlurOverlayState, roots: List<View>, above: View, backdrop: View) {
+    DisposableEffect(state, roots, backdrop) {
+        val choreographer = Choreographer.getInstance()
+        var waiting = emptyList<TextureView>()
+        var checksLeft = 0
+
+        fun check() {
+            val (drawn, blank) = waiting.partition { it.hasDrawn }
+            waiting = blank
+            if (drawn.isNotEmpty()) backdrop.requestCapture()
+        }
+
+        fun search() {
+            check()
+            waiting = surfacesIn(roots, above, backdrop).filterIsInstance<TextureView>().filterNot { it.hasDrawn }
+        }
+
+        // The render thread takes the new frame some time after the window starts to draw.
+        val checkLater = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                check()
+                if (waiting.isNotEmpty() && --checksLeft > 0) choreographer.postFrameCallback(this)
+            }
+        }
+        // What appears once the overlay has its picture is not in it, and may be above it. At radius 0 a BlurView is
+        // ready without a picture.
+        val onLayout = ViewTreeObserver.OnGlobalLayoutListener {
+            if (!state.isReady || (backdrop as? BlurView)?.hasFirstFrame() == false) search()
+        }
+        val onPreDraw = ViewTreeObserver.OnPreDrawListener {
+            if (waiting.isNotEmpty()) {
+                checksLeft = FRAMES_TO_WAIT_FOR_A_TEXTURE
+                choreographer.removeFrameCallback(checkLater)
+                choreographer.postFrameCallback(checkLater)
+            }
+            true
+        }
+        search()
+        roots.forEach {
+            it.viewTreeObserver.addOnGlobalLayoutListener(onLayout)
+            it.viewTreeObserver.addOnPreDrawListener(onPreDraw)
+        }
+        onDispose {
+            choreographer.removeFrameCallback(checkLater)
+            roots.forEach {
+                it.viewTreeObserver.removeOnGlobalLayoutListener(onLayout)
+                it.viewTreeObserver.removeOnPreDrawListener(onPreDraw)
+            }
+        }
+    }
+}
+
+private const val FRAMES_TO_WAIT_FOR_A_TEXTURE = 5
+
+private val TextureView.hasDrawn: Boolean get() = (surfaceTexture?.timestamp ?: 0L) != 0L
+
+private fun View.requestCapture() = when (this) {
+    is BlurView -> requestSingleUpdate()
+    is VariableBlurView -> requestSingleUpdate()
+    else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && this is AsyncBackdropView) requestCapture() else Unit
+}
+
+/**
+ * Drawing a window leaves a hole where a SurfaceView is, so those windows need the PixelCopy pipeline. Views in
+ * [above] cover the blur and do not count. Once found, the answer stays: each change of pipeline shows the screen sharp
+ * until the new one has a frame.
+ */
+@Composable
+private fun rememberHasSurfaceView(roots: List<View>, above: View): Boolean {
+    fun search() = surfacesIn(roots, above).any { it is SurfaceView }
+
+    var found by remember(roots) { mutableStateOf(search()) }
+    DisposableEffect(roots) {
+        val listener = ViewTreeObserver.OnGlobalLayoutListener { if (!found) found = search() }
+        roots.forEach { it.viewTreeObserver.addOnGlobalLayoutListener(listener) }
+        onDispose { roots.forEach { it.viewTreeObserver.removeOnGlobalLayoutListener(listener) } }
+    }
+    return found
+}
+
+@RequiresApi(Build.VERSION_CODES.Q)
+@Composable
+private fun BoxScope.asyncBackdrop(
+    state: BlurOverlayState,
+    blurConfig: BlurConfig,
+    sources: List<View>,
+    layer: AndroidBackdropLayer,
+    lowerReadiness: AndroidBackdropReadiness?,
+): View {
+    val context = LocalContext.current
+    val view = remember { AsyncBackdropView(context, sources).apply { canCapture = lowerReadiness == null } }
+    var firstFrameReady by remember(sources) { mutableStateOf(false) }
+    // Read here, not in the effect: only a read while composing makes the first frame run the effect again.
+    val ready = firstFrameReady
+    SideEffect {
+        view.onFirstFrame = {
+            firstFrameReady = true
+            layer.isReady = true
+        }
+        layer.captureView = view
+        layer.isReady = ready
+        state.isReady = ready
+    }
+    DisposableEffect(view) {
+        onDispose {
+            view.onFirstFrame = null
+            view.live = false
+            layer.captureView = null
+            layer.isReady = true
+        }
+    }
+
+    AndroidView(
+        factory = { view },
+        modifier = Modifier.matchParentSize(),
+        update = {
+            it.sources = sources
+            it.setConfig(blurConfig)
+            it.alpha = state.alpha
+        },
+    )
+
+    LaunchedEffect(lowerReadiness, lowerReadiness?.isReady) {
+        if (lowerReadiness?.isReady == true) {
+            // A layer turns ready just before it draws.
+            withFrameNanos {}
+            view.canCapture = true
+            view.requestCapture()
+        }
+    }
+
+    LaunchedEffect(state, state.config.isLive, view) {
+        val isLive = state.config.isLive
+        var previousAlpha = state.alpha
+        snapshotFlow { state.alpha }.collect { alpha ->
+            val fadingOut = alpha < previousAlpha
+            view.live = isLive && alpha > 0f && !fadingOut
+            previousAlpha = alpha
+        }
+    }
+    LaunchedEffect(state.updateTrigger) {
+        if (state.updateTrigger != 0L) view.requestCapture()
+    }
+
+    return view
 }
 
 private fun BlurView.setBackdropCapture(
@@ -474,6 +662,7 @@ private fun BoxScope.ContentOverlay(
     blurView: View?,
     backdropStack: AndroidBackdropStack?,
     content: @Composable () -> Unit,
+    container: FrameLayout = LocalContext.current.let { remember { FrameLayout(it) } },
 ) {
     val contentHolder = remember { AndroidContentHolder() }
     contentHolder.content = content
@@ -481,7 +670,6 @@ private fun BoxScope.ContentOverlay(
 
     AndroidView(
         factory = { ctx ->
-            val container = FrameLayout(ctx)
             val composeView = ComposeView(ctx).apply {
                 setContent {
                     CompositionLocalProvider(
@@ -500,20 +688,24 @@ private fun BoxScope.ContentOverlay(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
             )
-            when (blurView) {
-                is BlurView -> blurView.addExcludedView(container)
-                is VariableBlurView -> blurView.addExcludedView(container)
-            }
             container
         },
         modifier = Modifier.matchParentSize(),
-        onRelease = { container ->
+    )
+    DisposableEffect(blurView) {
+        when (blurView) {
+            is BlurView -> blurView.addExcludedView(container)
+            is VariableBlurView -> blurView.addExcludedView(container)
+            is AsyncBackdropView -> blurView.exclude(container)
+        }
+        onDispose {
             when (blurView) {
                 is BlurView -> blurView.removeExcludedView(container)
                 is VariableBlurView -> blurView.removeExcludedView(container)
+                is AsyncBackdropView -> blurView.include(container)
             }
-        },
-    )
+        }
+    }
 }
 
 private class AndroidContentHolder {

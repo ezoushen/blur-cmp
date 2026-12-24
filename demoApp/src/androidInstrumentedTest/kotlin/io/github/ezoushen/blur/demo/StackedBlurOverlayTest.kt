@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -63,6 +65,7 @@ import io.github.ezoushen.blur.cmp.LocalBlurOverlayPlatformContext
 import io.github.ezoushen.blur.cmp.RegisterBackdropCaptureSource
 import io.github.ezoushen.blur.cmp.rememberBlurOverlayState
 import io.github.ezoushen.blur.cmp.withTint
+import io.github.ezoushen.blur.cmp.TintOrder
 import io.github.ezoushen.blur.view.BlurView
 import io.github.ezoushen.blur.view.VariableBlurView
 import io.github.ezoushen.blur.view.registerBlurCaptureCompositionOrder
@@ -239,7 +242,7 @@ class StackedBlurOverlayTest {
                                 when (blurView) {
                                     is BlurView -> blurView.hasFirstFrame()
                                     is VariableBlurView -> blurView.hasFirstFrame()
-                                    else -> false
+                                    else -> asyncBackdropFrame(blurView) != null
                                 }
                             },
                         )
@@ -251,6 +254,13 @@ class StackedBlurOverlayTest {
                     listOf("lower" to lowerRoot.get(), "upper" to upperRoot.get())
                         .forEach { (layer, root) ->
                             val blurView = requireNotNull(root?.let(::findBlurCaptureView))
+                            if (blurView.isAsyncBackdrop()) {
+                                assertTrue(
+                                    asyncBackdropFrame(blurView)?.config == Bitmap.Config.HARDWARE,
+                                    "$layer stacked backdrop must stay on the GPU instead of using glReadPixels",
+                                )
+                                return@forEach
+                            }
                             val hasTextureOutput = (blurView as ViewGroup).let { parent ->
                                 (0 until parent.childCount).any { index ->
                                     parent.getChildAt(index) is TextureView
@@ -694,9 +704,11 @@ class StackedBlurOverlayTest {
             val firstState = AtomicReference<BlurOverlayState>()
             val replacementState = AtomicReference<BlurOverlayState>()
             val initialBlurView = AtomicReference<View>()
+            val activityRef = AtomicReference<MainActivity>()
 
-            launchEmptyActivity().use { scenario ->
+            launchEmptyActivity().useWithLiveBlur { scenario ->
                 scenario.onActivity { activity ->
+                    activityRef.set(activity)
                     activity.setContent {
                         val config = BlurOverlayConfig(
                             radius = 12f,
@@ -721,9 +733,9 @@ class StackedBlurOverlayTest {
                 composeRule.waitUntil(timeoutMillis = 10_000) {
                     firstState.get()?.isReady == true
                 }
-                scenario.onActivity { activity ->
+                onMainThread {
                     initialBlurView.set(
-                        requireNotNull(findBlurCaptureView(activity.window.decorView)),
+                        requireNotNull(findBlurCaptureView(activityRef.get().window.decorView)),
                     )
                     assertTrue(
                         initialBlurView.get().isLiveBlurView(),
@@ -735,8 +747,8 @@ class StackedBlurOverlayTest {
                     replacementState.get()?.isReady == true
                 }
 
-                scenario.onActivity { activity ->
-                    val blurView = requireNotNull(findBlurCaptureView(activity.window.decorView))
+                onMainThread {
+                    val blurView = requireNotNull(findBlurCaptureView(activityRef.get().window.decorView))
                     assertTrue(
                         blurView === initialBlurView.get(),
                         "State replacement must reuse the existing capture renderer",
@@ -755,9 +767,11 @@ class StackedBlurOverlayTest {
         for (gradient in listOf<BlurGradientType?>(null, BlurGradientType.Linear())) {
             val state = AtomicReference<BlurOverlayState>()
             val initialBlurView = AtomicReference<View>()
+            val activityRef = AtomicReference<MainActivity>()
 
-            launchEmptyActivity().use { scenario ->
+            launchEmptyActivity().useWithLiveBlur { scenario ->
                 scenario.onActivity { activity ->
+                    activityRef.set(activity)
                     activity.setContent {
                         val overlayState = rememberBlurOverlayState(
                             BlurOverlayConfig(
@@ -779,9 +793,9 @@ class StackedBlurOverlayTest {
                 composeRule.waitUntil(timeoutMillis = 10_000) {
                     state.get()?.isReady == true
                 }
-                scenario.onActivity { activity ->
+                onMainThread {
                     initialBlurView.set(
-                        requireNotNull(findBlurCaptureView(activity.window.decorView)),
+                        requireNotNull(findBlurCaptureView(activityRef.get().window.decorView)),
                     )
                     state.get().alpha = 0.5f
                 }
@@ -789,15 +803,15 @@ class StackedBlurOverlayTest {
                     initialBlurView.get()?.let { it.alpha == 0.5f && !it.isLiveBlurView() } == true
                 }
 
-                scenario.onActivity {
+                onMainThread {
                     state.get().alpha = 0.75f
                 }
                 composeRule.waitUntil(timeoutMillis = 10_000) {
                     initialBlurView.get()?.let { it.alpha == 0.75f && it.isLiveBlurView() } == true
                 }
-                scenario.onActivity { activity ->
+                onMainThread {
                     assertTrue(
-                        findBlurCaptureView(activity.window.decorView) === initialBlurView.get(),
+                        findBlurCaptureView(activityRef.get().window.decorView) === initialBlurView.get(),
                         "Alpha animation must reuse the ${initialBlurView.get().javaClass.simpleName}",
                     )
                 }
@@ -843,8 +857,13 @@ class StackedBlurOverlayTest {
                 "Readiness must not reveal an uninitialized black surface; " +
                     "sampled #${revealedBackground.toUInt().toString(16)}",
             )
+            // The first screenshots after opening can have a lower contrast than the finished picture.
+            var lastContrast = -1
             val initial = awaitScreenshot {
-                isSoftenedEdge(it, yDp = 200)
+                val contrast = centerEdgeContrast(it, yDp = 200)
+                val settled = contrast == lastContrast
+                lastContrast = contrast
+                settled && isSoftenedEdge(it, yDp = 200)
             }
             assertSoftenedEdge(
                 initial,
@@ -1125,6 +1144,14 @@ class StackedBlurOverlayTest {
                 upperState.get()?.isReady == true
             }
             val blurView = requireNotNull(findBlurCaptureView(requireNotNull(upperRoot.get())))
+            if (blurView.isAsyncBackdrop()) {
+                val roots = blurView.asyncBackdropProperty("getSources") as List<*>
+                assertTrue(
+                    roots.size == 2 && roots.toSet().size == 2 && upperRoot.get() !in roots,
+                    "N-layer dialogs must record each lower window once; roots=$roots",
+                )
+                return
+            }
             val coordinators = capturePrefixCoordinators(blurView)
             val coordinator = coordinators.firstOrNull()
             assertTrue(
@@ -1819,7 +1846,7 @@ class StackedBlurOverlayTest {
                 val initial = sample(initialScreenshot, xFraction = 0.05f, yFraction = 0.05f)
                 assertRed(initial, "initial stacked output")
 
-                scenario.onActivity {
+                onMainThread {
                     val middle = middleState.get()
                     middle.config = middle.config
                         .copy(isLive = true)
@@ -1841,7 +1868,7 @@ class StackedBlurOverlayTest {
                 val frozenUpper = sample(middleUpdatedScreenshot, xFraction = 0.05f, yFraction = 0.05f)
                 assertRed(frozenUpper, "non-live C must stay frozen while live B updates")
 
-                scenario.onActivity {
+                onMainThread {
                     val upper = upperState.get()
                     upper.config = upper.config.copy(isLive = true)
                 }
@@ -2108,7 +2135,7 @@ class StackedBlurOverlayTest {
     fun rootOverlayCapturesActivitySurfaceViewPixels() {
         val surfaceReady = AtomicBoolean()
 
-        launchEmptyActivity().use { scenario ->
+        launchEmptyActivity().useWithLiveBlur { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
                     Box(Modifier.fillMaxSize().background(Color.Blue)) {
@@ -2146,11 +2173,83 @@ class StackedBlurOverlayTest {
     }
 
     @Test
+    fun surfaceViewAppearingUnderAnOpenOverlayIsBlurredWithoutResettingTheOverlaysContent() {
+        val showSurface = mutableStateOf(false)
+        val surfaceReady = AtomicBoolean()
+        val activityRef = AtomicReference<MainActivity>()
+        val contentMounts = AtomicInteger()
+
+        launchEmptyActivity().use { scenario ->
+            scenario.onActivity { activity ->
+                activityRef.set(activity)
+                activity.setContent {
+                    Box(Modifier.fillMaxSize().background(Color.Blue)) {
+                        if (showSurface.value) {
+                            YellowSurface(Modifier.fillMaxSize(), onReady = { surfaceReady.set(true) })
+                        }
+                    }
+                    BlurOverlay(
+                        state = rememberBlurOverlayState(BlurOverlayConfig(radius = 12f, isLive = false)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        remember { contentMounts.incrementAndGet() }
+                    }
+                }
+            }
+            awaitPixel(xFraction = 0.25f, yFraction = 0.25f) {
+                AndroidColor.blue(it) > AndroidColor.red(it)
+            }
+
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                showSurface.value = true
+            }
+            composeRule.waitUntil(timeoutMillis = 10_000) { surfaceReady.get() }
+
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                findBlurCaptureView(activityRef.get().window.decorView)?.isAsyncBackdrop() == false
+            }
+            awaitPixel(xFraction = 0.25f, yFraction = 0.25f) {
+                AndroidColor.red(it) > AndroidColor.blue(it)
+            }
+            assertTrue(contentMounts.get() == 1, "the content was mounted ${contentMounts.get()} times")
+        }
+    }
+
+    @Test
+    fun surfaceViewInTheOverlaysOwnContentLeavesTheBackdropOffTheUiThread() {
+        val surfaceReady = AtomicBoolean()
+
+        launchEmptyActivity().use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    Box(Modifier.fillMaxSize().background(Color.Blue))
+                    BlurOverlay(
+                        state = rememberBlurOverlayState(BlurOverlayConfig(radius = 12f, isLive = false)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        YellowSurface(Modifier.size(160.dp), onReady = { surfaceReady.set(true) })
+                    }
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 10_000) { surfaceReady.get() }
+            composeRule.waitForIdle()
+
+            scenario.onActivity { activity ->
+                val backdrop = findBlurCaptureView(activity.window.decorView)
+                assertTrue(
+                    backdrop?.isAsyncBackdrop() == (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q),
+                    "a SurfaceView above the blur changed the backdrop to ${backdrop?.javaClass?.simpleName}",
+                )
+            }
+        }
+    }
+
+    @Test
     fun rootOverlaySwitchesToSurfaceCaptureWhenSurfaceViewAppears() {
         val showSurface = mutableStateOf(false)
         val surfaceReady = AtomicBoolean()
 
-        launchEmptyActivity().use { scenario ->
+        launchEmptyActivity().useWithLiveBlur { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
                     Box(Modifier.fillMaxSize().background(Color.Blue)) {
@@ -3489,6 +3588,153 @@ class StackedBlurOverlayTest {
     }
 
     @Test
+    fun staticOverlayBlursTheFirstFrameOfATextureViewThatDrawsLate() =
+        assertLateTextureIsBlurred(BlurOverlayConfig(radius = 12f, isLive = false))
+
+    @Test
+    fun staticGradientOverlayBlursTheFirstFrameOfATextureViewThatDrawsLate() = assertLateTextureIsBlurred(
+        BlurOverlayConfig(
+            radius = 12f,
+            gradient = BlurGradientType.verticalTopToBottom(startIntensity = 1f, endIntensity = 1f),
+            isLive = false,
+        ),
+    )
+
+    @Test
+    fun staticOverlayMountedAtRadiusZeroBlursTheFirstFrameOfATextureViewThatDrawsLate() {
+        // Tint before blur selects BlurView, which captures nothing at radius 0.
+        val config = BlurOverlayConfig(
+            radius = 0f,
+            tintColorValue = 0x01000000L,
+            tintOrder = TintOrder.PRE_BLUR,
+            isLive = false,
+        )
+        val state = AtomicReference<BlurOverlayState>()
+        val textureView = AtomicReference<TextureView>()
+        val showTexture = mutableStateOf(false)
+
+        launchEmptyActivity().use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    Box(Modifier.fillMaxSize().background(Color.Blue)) {
+                        if (showTexture.value) {
+                            DelayedTexture(Modifier.offset(x = 32.dp, y = 96.dp).size(160.dp), onReady = textureView::set)
+                        }
+                    }
+                    val overlayState = rememberBlurOverlayState(config)
+                    SideEffect { state.set(overlayState) }
+                    BlurOverlay(state = overlayState, modifier = Modifier.fillMaxSize()) {}
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 10_000) { state.get()?.isReady == true }
+            Thread.sleep(500)
+
+            scenario.onActivity { showTexture.value = true }
+            composeRule.waitUntil(timeoutMillis = 10_000) { textureView.get() != null }
+            Thread.sleep(500)
+            scenario.onActivity { state.get().config = config.copy(radius = 12f) }
+            composeRule.waitForIdle()
+            composeRule.waitUntil(timeoutMillis = 10_000) { state.get().isReady }
+            Thread.sleep(500)
+            scenario.onActivity { drawTextureEdgeMarker(textureView.get()) }
+
+            assertSoftenedEdge(
+                awaitScreenshot { isSoftenedEdge(it, yDp = 176) },
+                yDp = 176,
+                context = "Static overlay mounted at radius 0 over a late TextureView frame",
+            )
+        }
+    }
+
+    @Test
+    fun staticGradientOverlayDoesNotCaptureAgainForItsOwnOutput() {
+        val state = AtomicReference<BlurOverlayState>()
+        val activityRef = AtomicReference<MainActivity>()
+
+        launchEmptyActivity().use { scenario ->
+            scenario.onActivity { activity ->
+                activityRef.set(activity)
+                activity.setContent {
+                    Box(Modifier.fillMaxSize().background(Color.Blue))
+                    val overlayState = rememberBlurOverlayState(
+                        BlurOverlayConfig(radius = 12f, gradient = BlurGradientType.verticalTopToBottom(), isLive = false),
+                    )
+                    SideEffect { state.set(overlayState) }
+                    BlurOverlay(state = overlayState, modifier = Modifier.fillMaxSize()) {}
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 10_000) { state.get()?.isReady == true }
+            Thread.sleep(1_000)
+
+            val view = findBlurCaptureView(activityRef.get().window.decorView) as VariableBlurView
+            val requests = VariableBlurView::class.java.getDeclaredField("captureRequestVersion")
+                .apply { isAccessible = true }
+                .getLong(view)
+            assertTrue(requests == 0L, "the overlay asked for $requests more captures")
+        }
+    }
+
+    @Test
+    fun staticOverlayStaysFrozenWhenATextureViewDrawsAboveIt() {
+        val state = AtomicReference<BlurOverlayState>()
+        val textureView = AtomicReference<TextureView>()
+        val showTexture = mutableStateOf(false)
+
+        launchEmptyActivity().use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    Box(Modifier.fillMaxSize().background(Color.Blue))
+                    val overlayState = rememberBlurOverlayState(BlurOverlayConfig(radius = 12f, isLive = false))
+                    SideEffect { state.set(overlayState) }
+                    BlurOverlay(state = overlayState, modifier = Modifier.fillMaxSize()) {}
+                    if (showTexture.value) DelayedTexture(Modifier.fillMaxSize(), onReady = textureView::set)
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 10_000) { state.get()?.isReady == true }
+
+            scenario.onActivity { showTexture.value = true }
+            composeRule.waitUntil(timeoutMillis = 10_000) { textureView.get() != null }
+            scenario.onActivity { drawTextureEdgeMarker(textureView.get()) }
+            awaitPixel(xFraction = 0.25f, yFraction = 0.5f) { AndroidColor.red(it) > 200 }
+            Thread.sleep(500)
+            scenario.onActivity { showTexture.value = false }
+            composeRule.waitForIdle()
+            Thread.sleep(500)
+
+            val behind = sample(takeScreenshot(), xFraction = 0.25f, yFraction = 0.5f)
+            assertTrue(
+                AndroidColor.blue(behind) > 200 && AndroidColor.red(behind) < 50,
+                "the overlay kept what was above it, #${behind.toUInt().toString(16)}",
+            )
+        }
+    }
+
+    private fun assertLateTextureIsBlurred(config: BlurOverlayConfig) {
+        val textureView = AtomicReference<TextureView>()
+
+        launchEmptyActivity().use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    Box(Modifier.fillMaxSize().background(Color.Blue)) {
+                        DelayedTexture(Modifier.offset(x = 32.dp, y = 96.dp).size(160.dp), onReady = textureView::set)
+                    }
+                    BlurOverlay(state = rememberBlurOverlayState(config), modifier = Modifier.fillMaxSize()) {}
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 10_000) { textureView.get() != null }
+            Thread.sleep(1_000)
+
+            scenario.onActivity { drawTextureEdgeMarker(textureView.get()) }
+
+            assertSoftenedEdge(
+                awaitScreenshot { isSoftenedEdge(it, yDp = 176) },
+                yDp = 176,
+                context = "Static overlay over a late TextureView frame",
+            )
+        }
+    }
+
+    @Test
     fun surfaceCaptureCanBeReusedAfterRelease() {
         val surfaceReady = AtomicBoolean()
         val surfaceView = AtomicReference<SurfaceView>()
@@ -3764,15 +4010,17 @@ class StackedBlurOverlayTest {
                 scenario.onActivity { activity ->
                     val blurView = requireNotNull(findBlurCaptureView(activity.window.decorView))
                     initialBlurView.set(blurView)
-                    assertTrue(
+                    if (!blurView.isAsyncBackdrop()) assertTrue(
                         captureSources(blurView)?.isNotEmpty() == true,
                         "${blurView.javaClass.simpleName} must start with injected capture sources",
                     )
                     useInjectedSources.value = false
                 }
                 composeRule.waitForIdle()
+                // The async backdrop resolves both to the same window, so the frame it shows is still right.
+                val sameWindow = initialBlurView.get().isAsyncBackdrop()
                 assertTrue(
-                    readinessAfterSourceRemoval.get() == 0,
+                    readinessAfterSourceRemoval.get() == if (sameWindow) 1 else 0,
                     "Changing capture sources must close the readiness gate synchronously",
                 )
 
@@ -3782,12 +4030,27 @@ class StackedBlurOverlayTest {
                         blurView === initialBlurView.get(),
                         "Changing platform context must reuse the remembered blur view",
                     )
-                    assertTrue(
+                    if (!sameWindow) assertTrue(
                         captureSources(blurView) == null,
                         "${blurView.javaClass.simpleName} must clear removed capture sources",
                     )
                 }
             }
+        }
+    }
+
+    /** Unlike [ActivityScenario.onActivity] this does not wait for an idle main thread, which a live blur never leaves. */
+    private fun onMainThread(block: () -> Unit) =
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
+
+    /** Closing waits for an idle main thread too, so the blur is removed first. */
+    private fun ActivityScenario<MainActivity>.useWithLiveBlur(block: (ActivityScenario<MainActivity>) -> Unit) = use {
+        lateinit var activity: MainActivity
+        onActivity { activity = it }
+        try {
+            block(this)
+        } finally {
+            onMainThread { activity.setContentView(View(activity)) }
         }
     }
 
@@ -3917,7 +4180,7 @@ class StackedBlurOverlayTest {
     }
 
     private fun findBlurCaptureView(view: View): View? {
-        if (view is BlurView || view is VariableBlurView) return view
+        if (view is BlurView || view is VariableBlurView || view.isAsyncBackdrop()) return view
         if (view !is ViewGroup) return null
         for (index in 0 until view.childCount) {
             findBlurCaptureView(view.getChildAt(index))?.let { return it }
@@ -3928,7 +4191,7 @@ class StackedBlurOverlayTest {
     private fun View.isLiveBlurView(): Boolean = when (this) {
         is BlurView -> isLive()
         is VariableBlurView -> isLive()
-        else -> false
+        else -> isAsyncBackdrop() && asyncBackdropProperty("getLive") as Boolean
     }
 
     private fun captureSources(blurView: View): List<*>? {
@@ -4556,6 +4819,19 @@ private fun surfaceTextureCapture(view: View): Any {
 private fun blurControllerHasPendingDirty(view: View): Boolean {
     val controller = blurController(view)
     return controller.javaClass.getMethod("hasPendingDirty").invoke(controller) as Boolean
+}
+
+/** blur-cmp's internal view for a uniform backdrop on API 29+, which has no BlurController. */
+private fun View.isAsyncBackdrop(): Boolean = javaClass.simpleName == "AsyncBackdropView"
+
+private fun View.asyncBackdropProperty(getter: String): Any? = javaClass.getMethod(getter).invoke(this)
+
+private fun asyncBackdropFrame(view: View): Bitmap? {
+    val frame = view.javaClass.getDeclaredField("frame").run {
+        isAccessible = true
+        get(view)
+    } ?: return null
+    return frame.javaClass.getMethod("getBitmap").invoke(frame) as Bitmap
 }
 
 private fun blurControllerHasOutputSurface(view: View): Boolean {
