@@ -30,8 +30,11 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toIntSize
+import androidx.compose.ui.unit.toSize
 import kotlin.math.ln
+import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -218,10 +221,12 @@ internal class BackdropBlurNode(
 
 internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext) {
     private val layers = mutableListOf<GraphicsLayer>()
+    private val copies = mutableListOf<GraphicsLayer>()
 
     fun release() {
-        layers.forEach(graphicsContext::releaseGraphicsLayer)
+        (layers + copies).forEach(graphicsContext::releaseGraphicsLayer)
         layers.clear()
+        copies.clear()
     }
 
     fun draw(
@@ -252,19 +257,24 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         // Each level counts where the gradient asks for about its strength. The shares add up to one everywhere, so
         // adding the levels also leaves a see-through picture as see-through as it is.
         val sum = layer(0)
+        // An even blur, drawn before there was a gradient, leaves its effect on this layer.
+        sum.renderEffect = null
+        sum.clip = false
         sum.compositingStrategy = CompositingStrategy.Offscreen
         val strongest = levels.first().sigma
+        if (blursReducedCopies) recordCopies(area, levels.first().scale, source)
         levels.forEachIndexed { i, level ->
             val share = layer(2 * i + 1)
             share.compositingStrategy = CompositingStrategy.Offscreen
             share.blendMode = BlendMode.Plus
             share.record(size = area.scaledBy(level.scale)) {
+                val picture = if (blursReducedCopies) copyFor(area, level.scale) else source
                 if (level.sigma > 0f) {
                     val blurred = layer(2 * i + 2)
-                    blurred.recordBlurred(this, area, level.sigma, level.scale, clip = true, source)
+                    blurred.recordBlurred(this, area, level.sigma, level.scale, clip = true, picture)
                     drawLayer(blurred)
                 } else {
-                    source()
+                    picture()
                 }
                 // Past the edges: a scaled mask can end within the last pixel, which it would then fade only in part.
                 drawRect(
@@ -279,6 +289,30 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
             levels.indices.map { layer(2 * it + 1) }.forEach { share -> stretched(from = share.size) { drawLayer(share) } }
         }
         drawLayer(sum)
+    }
+
+    /**
+     * Android draws a source again for every layer it is recorded into. This draws it once, into the first of [copies].
+     * Each of the others is half the size of the one before: drawn any smaller, a picture would lose whole pixels.
+     *
+     * Making a stronger blur from a lighter one instead costs more than it saves. Android runs the blur of a layer again
+     * for each place the layer is drawn in.
+     */
+    private fun DrawScope.recordCopies(area: IntSize, smallestScale: Float, source: DrawScope.() -> Unit) {
+        for (i in 0..halvings(smallestScale)) {
+            if (i == copies.size) copies += graphicsContext.createGraphicsLayer()
+            val copy = copies[i]
+            copy.compositingStrategy = CompositingStrategy.Offscreen
+            copy.record(size = area.scaledBy(1f / (1 shl i))) {
+                if (i == 0) source() else stretched(from = copies[i - 1].size) { drawLayer(copies[i - 1]) }
+            }
+        }
+    }
+
+    /** Draws the smallest copy that is no smaller than [scale] asks for, over all of [area]. */
+    private fun copyFor(area: IntSize, scale: Float): DrawScope.() -> Unit {
+        val copy = copies[halvings(scale)]
+        return { stretched(from = copy.size, to = area.toSize()) { drawLayer(copy) } }
     }
 
     private fun layer(index: Int): GraphicsLayer {
@@ -301,6 +335,9 @@ internal fun blurLevels(strongest: Float, progressive: Boolean): List<BlurLevel>
     val ratio = if (steps == 0) 1f else (strongest / MIN_BLUR_SIGMA).pow(1f / steps)
     return List(steps + 1) { level(strongest / ratio.pow(it)) } + BlurLevel(0f, 1f)
 }
+
+/** How often a picture can be halved before it is smaller than [scale]. */
+internal fun halvings(scale: Float): Int = log2(1f / scale).toInt()
 
 /** How much level [index] contributes where the blur should be [sigma]: 1 at its own strength, 0 at its neighbours'. */
 internal fun List<BlurLevel>.shareOf(index: Int, sigma: Float): Float {

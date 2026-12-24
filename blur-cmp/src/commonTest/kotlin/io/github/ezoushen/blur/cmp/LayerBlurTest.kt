@@ -46,6 +46,14 @@ class LayerBlurTest {
     }
 
     @Test
+    fun aLevelIsDrawnFromTheSmallestCopyThatIsLargeEnough() {
+        for (level in blurLevels(strongest = 69f, progressive = true)) {
+            val copy = 1f / (1 shl halvings(level.scale))
+            assertTrue(copy >= level.scale && copy < 2 * level.scale, "copy at $copy for a level at ${level.scale}")
+        }
+    }
+
+    @Test
     fun theSharesOfAllLevelsAddUpToOne() {
         val levels = blurLevels(strongest = 69f, progressive = true)
         for (sigma in listOf(0f, 1f, 4f, 10f, 25f, 40f, 69f)) {

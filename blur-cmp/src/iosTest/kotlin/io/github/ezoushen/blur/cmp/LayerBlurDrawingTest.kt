@@ -94,6 +94,23 @@ class LayerBlurDrawingTest {
     }
 
     @Test
+    fun anEvenBlurThatTurnsIntoAGradientEndsSharp() {
+        val gradient = mutableStateOf<BlurGradientType?>(null)
+        val scene = ImageComposeScene(200, 200) { Backdrop(Modifier.fillMaxSize()) { backdropBlur(it, 40.dp, gradient.value) } }
+        try {
+            scene.picture(0)
+            assertMixed(scene.picture(1).at(98, 198))
+            gradient.value = BlurGradientType.verticalTopToBottom()
+            scene.picture(2)
+            val picture = scene.picture(3)
+            assertMixed(picture.at(98, 4))
+            assertColor(Color.Red, picture.at(96, 198))
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
     fun aTranslucentPictureKeepsItsOpacityAlongTheGradient() {
         val picture = render {
             val state = rememberBackdropBlurState()

@@ -10,11 +10,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
@@ -52,6 +56,76 @@ class LayerBlurDrawingTest {
     }
 
     @Test
+    fun aProgressiveBlurFollowsItsSourceAndEndsSharp() {
+        val shift = mutableStateOf(-0.25f)
+        // Only the layer inside the source moves, so nothing that draws the blur is recorded again.
+        val picture = screenshotOf(then = { shift.value = 0f }) {
+            val state = rememberBackdropBlurState()
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().backdropBlurSource(state).background(Color.Red)) {
+                    Box(
+                        Modifier.fillMaxSize().graphicsLayer { translationX = shift.value * size.width }.drawBehind {
+                            drawRect(Color.Blue, Offset(size.width / 2, 0f), size)
+                        },
+                    )
+                }
+                val height = with(LocalDensity.current) { STRIP_PX.toDp() }
+                Box(
+                    Modifier.fillMaxWidth().height(height)
+                        .backdropBlur(state, 43.dp, BlurGradientType.verticalTopToBottom()),
+                )
+            }
+        }
+        val middle = picture.width / 2
+        for (y in listOf(4, STRIP_PX / 2)) {
+            val edge = picture.getPixel(middle, TOP_PX + y)
+            assertTrue(AndroidColor.red(edge) in 90..165 && AndroidColor.blue(edge) in 90..165, "row $y: ${Integer.toHexString(edge)}")
+        }
+        fun edgeWidth(row: Int) = (0 until picture.width).count { AndroidColor.red(picture.getPixel(it, TOP_PX + row)) in 13..242 }
+        val widths = listOf(4, STRIP_PX / 3, STRIP_PX * 2 / 3, STRIP_PX - 1).map(::edgeWidth)
+        assertTrue(widths == widths.sortedDescending() && widths.first() > 100 && widths.last() <= 6, "edge widths $widths")
+    }
+
+    @Test
+    fun anEvenBlurThatTurnsIntoAGradientEndsSharp() {
+        val gradient = mutableStateOf<BlurGradientType?>(null)
+        val picture = screenshotOf(then = { gradient.value = BlurGradientType.verticalTopToBottom() }) {
+            val state = rememberBackdropBlurState()
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.fillMaxSize().backdropBlurSource(state).drawBehind {
+                        drawRect(Color.Red)
+                        drawRect(Color.Blue, Offset(size.width / 2, 0f), size)
+                    },
+                )
+                val height = with(LocalDensity.current) { STRIP_PX.toDp() }
+                Box(Modifier.fillMaxWidth().height(height).backdropBlur(state, 43.dp, gradient.value))
+            }
+        }
+        val edge = picture.getPixel(picture.width / 2, TOP_PX + 4)
+        assertTrue(AndroidColor.red(edge) in 90..165 && AndroidColor.blue(edge) in 90..165, Integer.toHexString(edge))
+        assertColor(Color.Red, picture.getPixel(picture.width / 2 - 8, TOP_PX + STRIP_PX - 2), "the sharp end")
+    }
+
+    @Test
+    fun aSeeThroughPictureKeepsItsOpacityAlongAProgressiveBlur() {
+        val picture = screenshotOf {
+            val state = rememberBackdropBlurState()
+            Box(Modifier.fillMaxSize().background(Color.White)) {
+                // The source is recorded but clipped away, so the effect is the only one to show it.
+                val hidden = Modifier.drawWithContent { clipRect(0f, 0f, 0f, 0f) { this@drawWithContent.drawContent() } }
+                Box(hidden.fillMaxSize().backdropBlurSource(state).background(Color.Black.copy(alpha = 0.5f)))
+                val height = with(LocalDensity.current) { STRIP_PX.toDp() }
+                Box(
+                    Modifier.fillMaxWidth().height(height)
+                        .backdropBlur(state, 43.dp, BlurGradientType.verticalTopToBottom()),
+                )
+            }
+        }
+        for (y in 0 until STRIP_PX) assertColor(Color(0xFF808080), picture.getPixel(picture.width / 2, TOP_PX + y), "row $y")
+    }
+
+    @Test
     fun aFlatPictureLooksTheSameUpToTheEdgesOfAContentBlur() {
         for (progress in listOf(0.1f, 1f)) {
             val picture = screenshotOf {
@@ -80,7 +154,7 @@ class LayerBlurDrawingTest {
         assertColor(Color.Red, picture.getPixel(4, picture.height / 2), "far from the edge")
     }
 
-    private fun screenshotOf(content: @androidx.compose.runtime.Composable () -> Unit): Bitmap =
+    private fun screenshotOf(then: (() -> Unit)? = null, content: @androidx.compose.runtime.Composable () -> Unit): Bitmap =
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.window.setDecorFitsSystemWindows(false)
@@ -90,6 +164,10 @@ class LayerBlurDrawingTest {
                 }
             }
             Thread.sleep(800)
+            then?.let { change ->
+                scenario.onActivity { change() }
+                Thread.sleep(300)
+            }
             requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
                 .copy(Bitmap.Config.ARGB_8888, false)
         }
