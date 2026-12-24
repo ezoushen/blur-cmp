@@ -1,6 +1,5 @@
 package io.github.ezoushen.blur.algorithm
 
-import io.github.ezoushen.blur.util.traced
 import android.content.Context
 import android.graphics.Bitmap
 import android.hardware.HardwareBuffer
@@ -159,8 +158,8 @@ class OpenGLBlur @JvmOverloads constructor(
 
         try {
             if (!isInitialized) {
-                if (!traced("blur.eglInit") { initEGL() }) return false
-                if (!traced("blur.shaders") { initShaders() }) return false
+                if (!initEGL()) return false
+                if (!initShaders()) return false
                 isInitialized = true
             }
 
@@ -175,12 +174,12 @@ class OpenGLBlur @JvmOverloads constructor(
             // without requiring a dimension change.
             val pending = pendingSurface
             if (pending != null && pending.isValid && windowSurface == null) {
-                traced("blur.windowSurface") { createWindowSurface(pending) }
+                createWindowSurface(pending)
             }
 
             if (lastWidth != width || lastHeight != height) {
                 releaseFramebuffers()
-                if (!traced("blur.framebuffers ${width}x$height") { initFramebuffers(width, height) }) return false
+                if (!initFramebuffers(width, height)) return false
 
                 outputBitmap?.recycle()
                 outputBitmap = if (pendingSurface == null) createBitmap(width, height) else createBitmap(1, 1)
@@ -283,7 +282,7 @@ class OpenGLBlur @JvmOverloads constructor(
 
             if (useWindowSurface) {
                 try {
-                    traced("blur.swap") { EGL14.eglSwapBuffers(eglDisplay, windowSurface) }
+                    EGL14.eglSwapBuffers(eglDisplay, windowSurface)
                 } finally {
                     makeCurrentOn(eglSurface)
                 }

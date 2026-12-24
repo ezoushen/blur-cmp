@@ -5,13 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.Surface
 import android.view.View
 import androidx.annotation.RequiresApi
 import androidx.core.graphics.withTranslation
@@ -161,30 +159,26 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
             return
         }
         val current = session ?: Session(width, height).also { session = it }
-        current.whenReady { surface ->
-            captureInto(surface)
-            current.onPosted()
-        }
+        current.whenReady(::captureInto)
     }
 
-    private fun captureInto(surface: Surface) {
+    private fun captureInto(renderer: BackdropRenderer) {
         val alphas = excluded.map { it.alpha }
         excluded.forEach { it.alpha = 0f }
         try {
             traced("blur.ui.capture") {
                 capturedSources = sources
                 getLocationOnScreen(here)
-                val canvas = surface.lockHardwareCanvas()
-                canvas.drawColor(0, PorterDuff.Mode.CLEAR)
-                canvas.scale(1f / CAPTURE_DOWNSCALE, 1f / CAPTURE_DOWNSCALE)
-                for (source in sources) {
-                    if (!source.isAttachedToWindow) continue
-                    source.getLocationOnScreen(there)
-                    canvas.withTranslation((there[0] - here[0]).toFloat(), (there[1] - here[1]).toFloat()) {
-                        source.draw(this)
+                renderer.post { canvas ->
+                    canvas.scale(1f / CAPTURE_DOWNSCALE, 1f / CAPTURE_DOWNSCALE)
+                    for (source in sources) {
+                        if (!source.isAttachedToWindow) continue
+                        source.getLocationOnScreen(there)
+                        canvas.withTranslation((there[0] - here[0]).toFloat(), (there[1] - here[1]).toFloat()) {
+                            source.draw(this)
+                        }
                     }
                 }
-                surface.unlockCanvasAndPost(canvas)
             }
         } finally {
             excluded.forEachIndexed { i, view -> view.alpha = alphas[i] }
@@ -206,8 +200,7 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
         outdated = false
         if (capturedSources == sources && reportedSources != sources) {
             reportedSources = sources
-            traced("blur.FIRST_FRAME") { }
-            onFirstFrame?.invoke()
+            traced("blur.FIRST_FRAME") { onFirstFrame?.invoke() }
         }
     }
 
@@ -225,9 +218,8 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
         @Volatile private var radius = config.radius
         @Volatile private var renderQueued = false
 
-        fun whenReady(block: (Surface) -> Unit) {
-            val ready = renderer?.inputSurface
-            if (ready != null) return block(ready)
+        fun whenReady(block: (BackdropRenderer) -> Unit) {
+            renderer?.let { return block(it) }
             gl.post {
                 val acquired = BackdropRenderers.acquire(context, w, h)
                 acquired?.onInput = {
@@ -241,14 +233,12 @@ internal class AsyncBackdropView(context: Context, sources: List<View>) : View(c
                         closed -> gl.post { BackdropRenderers.release(acquired) }
                         else -> {
                             renderer = acquired
-                            acquired.inputSurface?.let(block)
+                            block(acquired)
                         }
                     }
                 }
             }
         }
-
-        fun onPosted() { renderer?.onPosted() }
 
         fun render(value: Float) {
             radius = value

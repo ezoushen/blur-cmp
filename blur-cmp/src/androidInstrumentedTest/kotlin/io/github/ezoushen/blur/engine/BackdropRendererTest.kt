@@ -92,9 +92,7 @@ class BackdropRendererTest {
         val arrived = CountDownLatch(1)
         onGl {
             // Posted while the GL thread is busy, so it can only arrive after the next presentation has begun.
-            val surface = assertNotNull(renderer.inputSurface)
-            surface.unlockCanvasAndPost(surface.lockHardwareCanvas().apply { drawColor(Color.GREEN) })
-            renderer.onPosted()
+            renderer.post { it.drawColor(Color.GREEN) }
             Thread.sleep(200)
             BackdropRenderers.release(renderer)
             assertSame(renderer, BackdropRenderers.acquire(context, 200, 400))
@@ -138,13 +136,11 @@ class BackdropRendererTest {
     private fun blurredHalves(renderer: BackdropRenderer, width: Int, height: Int): Bitmap {
         val arrived = CountDownLatch(1)
         onGl { renderer.onInput = arrived::countDown }
-        val surface = assertNotNull(renderer.inputSurface)
-        val canvas = surface.lockHardwareCanvas()
-        canvas.drawColor(Color.RED)
-        canvas.clipRect(width / 2 / CAPTURE_DOWNSCALE, 0, width, height)
-        canvas.drawColor(Color.BLUE)
-        surface.unlockCanvasAndPost(canvas)
-        renderer.onPosted()
+        renderer.post { canvas ->
+            canvas.drawColor(Color.RED)
+            canvas.clipRect(width / 2 / CAPTURE_DOWNSCALE, 0, width, height)
+            canvas.drawColor(Color.BLUE)
+        }
         assertTrue(arrived.await(5, TimeUnit.SECONDS), "capture never arrived")
         return onGl {
             assertNotNull(renderer.render(width / 4, height / 4, 10f)).use {

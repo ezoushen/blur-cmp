@@ -419,7 +419,6 @@ private fun RecaptureWhenATextureFirstDraws(state: BlurOverlayState, roots: List
         val choreographer = Choreographer.getInstance()
         var waiting = emptyList<TextureView>()
         var checksLeft = 0
-        var checking = false
 
         fun check() {
             val (drawn, blank) = waiting.partition { it.hasDrawn }
@@ -433,11 +432,11 @@ private fun RecaptureWhenATextureFirstDraws(state: BlurOverlayState, roots: List
         }
 
         // The render thread takes the new frame some time after the window starts to draw.
-        lateinit var checkLater: Choreographer.FrameCallback
-        checkLater = Choreographer.FrameCallback {
-            check()
-            checking = waiting.isNotEmpty() && --checksLeft > 0
-            if (checking) choreographer.postFrameCallback(checkLater)
+        val checkLater = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                check()
+                if (waiting.isNotEmpty() && --checksLeft > 0) choreographer.postFrameCallback(this)
+            }
         }
         // What appears once the overlay has its picture is not in it, and may be above it. At radius 0 a BlurView is
         // ready without a picture.
@@ -447,8 +446,8 @@ private fun RecaptureWhenATextureFirstDraws(state: BlurOverlayState, roots: List
         val onPreDraw = ViewTreeObserver.OnPreDrawListener {
             if (waiting.isNotEmpty()) {
                 checksLeft = FRAMES_TO_WAIT_FOR_A_TEXTURE
-                if (!checking) choreographer.postFrameCallback(checkLater)
-                checking = true
+                choreographer.removeFrameCallback(checkLater)
+                choreographer.postFrameCallback(checkLater)
             }
             true
         }

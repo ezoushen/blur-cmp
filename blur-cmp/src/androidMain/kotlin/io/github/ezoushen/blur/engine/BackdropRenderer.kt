@@ -4,6 +4,7 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorSpace
 import android.graphics.HardwareRenderer
@@ -44,8 +45,8 @@ internal class BlurredFrame(
 }
 
 /**
- * The GL half of one backdrop: captured window in, blurred buffer out. Everything except [inputSurface] and [onPosted]
- * is confined to [BackdropRenderers.handler]'s thread.
+ * The GL half of one backdrop: captured window in, blurred buffer out. Everything except [post] is confined to
+ * [BackdropRenderers.handler]'s thread.
  */
 @RequiresApi(Build.VERSION_CODES.Q)
 internal class BackdropRenderer(private val context: Context) {
@@ -60,14 +61,20 @@ internal class BackdropRenderer(private val context: Context) {
         private set
 
     @Volatile
-    var inputSurface: Surface? = null
-        private set
+    private var inputSurface: Surface? = null
 
     /** Pictures posted to [inputSurface] that have not arrived yet. */
     private val awaited = AtomicInteger()
 
-    /** Call it for every picture posted to [inputSurface]. */
-    fun onPosted() { awaited.incrementAndGet() }
+    /** Hands over the next picture to blur, which [draw] makes on an empty canvas. [onInput] reports its arrival. */
+    fun post(draw: (Canvas) -> Unit) {
+        val surface = inputSurface ?: return
+        val canvas = surface.lockHardwareCanvas()
+        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        draw(canvas)
+        surface.unlockCanvasAndPost(canvas)
+        awaited.incrementAndGet()
+    }
 
     var onInput: (() -> Unit)? = null
 
@@ -155,12 +162,7 @@ internal class BackdropRenderer(private val context: Context) {
      * for the first hardware bitmap it draws. False when a render failed; the renderer is of no more use then.
      */
     fun rehearse(): Boolean {
-        inputSurface?.run {
-            val canvas = lockHardwareCanvas()
-            canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-            unlockCanvasAndPost(canvas)
-            onPosted()
-        }
+        post { }
         val w = (width / 4).coerceAtLeast(1)
         val h = (height / 4).coerceAtLeast(1)
         for (radius in REHEARSED_RADII) (render(w, h, radius) ?: return false).use(::drawOnce)

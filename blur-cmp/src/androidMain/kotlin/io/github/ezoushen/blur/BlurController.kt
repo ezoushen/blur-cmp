@@ -1,6 +1,5 @@
 package io.github.ezoushen.blur
 
-import io.github.ezoushen.blur.util.traced
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -316,7 +315,7 @@ class BlurController(
             val warmupDownsample = config.downsampleFactor
             val warmupWidth = (view.width / warmupDownsample).toInt().coerceAtLeast(1)
             val warmupHeight = (view.height / warmupDownsample).toInt().coerceAtLeast(1)
-            traced("blur.warmup") { algorithm.prepare(context, warmupWidth, warmupHeight, 1f) }
+            algorithm.prepare(context, warmupWidth, warmupHeight, 1f)
             // Keep contentDirty true so the next non-zero-radius frame
             // still triggers a fresh capture.
             contentDirty = true
@@ -352,7 +351,7 @@ class BlurController(
         val scaledRadius = config.radius * (BASELINE_DOWNSAMPLE / effectiveDownsample)
 
         // Prepare blur algorithm (needed for GL extension queries in resolveStrategy)
-        if (!traced("blur.prepare") { algorithm.prepare(context, scaledWidth, scaledHeight, scaledRadius) }) {
+        if (!algorithm.prepare(context, scaledWidth, scaledHeight, scaledRadius)) {
             return false
         }
 
@@ -372,7 +371,7 @@ class BlurController(
             // configDirty only: skip capture, re-blur cached bitmap
             val cached = directCaptureFrame?.bitmap ?: captureBitmap
             if (cached != null) {
-                blurredBitmap = traced("blur.passes.cached") { algorithm.blur(cached, scaledRadius) }
+                blurredBitmap = algorithm.blur(cached, scaledRadius)
                 true
             } else {
                 // No cached bitmap yet — fall back to full capture
@@ -419,7 +418,7 @@ class BlurController(
             val output = obtainCaptureBitmap(scaledWidth, scaledHeight) ?: return false
             captureOutput = output
             if (useDirectFrame) {
-                traced("blur.capture.window") { capture.captureForBlur(view, source, output, effectiveDownsample) }
+                capture.captureForBlur(view, source, output, effectiveDownsample)
             } else {
                 capture.capture(view, source, output, effectiveDownsample)
             }
@@ -451,7 +450,7 @@ class BlurController(
             applyTint(blurInput)
         }
 
-        blurredBitmap = traced("blur.passes") { algorithm.blur(blurInput, scaledRadius) }
+        blurredBitmap = algorithm.blur(blurInput, scaledRadius)
         directCaptureFrame?.close()
         directCaptureFrame = nextDirectFrame
         return true
@@ -492,7 +491,7 @@ class BlurController(
         // Forward excluded views
         // Note: excluded views are managed separately per capture instance
 
-        if (!traced("blur.capture.surfaceTexture") { stCapture.capture(view, source, scaledWidth, scaledHeight) }) {
+        if (!stCapture.capture(view, source, scaledWidth, scaledHeight)) {
             if (stCapture.isFirstFramePending()) return false
             return updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius, effectiveDownsample)
         }
@@ -500,7 +499,7 @@ class BlurController(
         // Blur with external OES input
         glBlur.setExternalInputEnabled(true)
         val dummyBitmap = obtainCaptureBitmap(scaledWidth, scaledHeight) ?: return false
-        blurredBitmap = traced("blur.passes") { algorithm.blur(dummyBitmap, scaledRadius) }
+        blurredBitmap = algorithm.blur(dummyBitmap, scaledRadius)
         directCaptureFrame?.close()
         directCaptureFrame = null
         return true
