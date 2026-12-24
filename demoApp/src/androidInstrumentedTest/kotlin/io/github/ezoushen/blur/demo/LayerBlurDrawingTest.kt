@@ -87,6 +87,27 @@ class LayerBlurDrawingTest {
     }
 
     @Test
+    fun anEvenBlurThatTurnsIntoAGradientEndsSharp() {
+        val gradient = mutableStateOf<BlurGradientType?>(null)
+        val picture = screenshotOf(then = { gradient.value = BlurGradientType.verticalTopToBottom() }) {
+            val state = rememberBackdropBlurState()
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.fillMaxSize().backdropBlurSource(state).drawBehind {
+                        drawRect(Color.Red)
+                        drawRect(Color.Blue, Offset(size.width / 2, 0f), size)
+                    },
+                )
+                val height = with(LocalDensity.current) { STRIP_PX.toDp() }
+                Box(Modifier.fillMaxWidth().height(height).backdropBlur(state, 43.dp, gradient.value))
+            }
+        }
+        val edge = picture.getPixel(picture.width / 2, TOP_PX + 4)
+        assertTrue(AndroidColor.red(edge) in 90..165 && AndroidColor.blue(edge) in 90..165, Integer.toHexString(edge))
+        assertColor(Color.Red, picture.getPixel(picture.width / 2 - 8, TOP_PX + STRIP_PX - 2), "the sharp end")
+    }
+
+    @Test
     fun aSeeThroughPictureKeepsItsOpacityAlongAProgressiveBlur() {
         val picture = screenshotOf {
             val state = rememberBackdropBlurState()

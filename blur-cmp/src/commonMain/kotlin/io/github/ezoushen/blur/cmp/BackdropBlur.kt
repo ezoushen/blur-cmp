@@ -257,6 +257,9 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         // Each level counts where the gradient asks for about its strength. The shares add up to one everywhere, so
         // adding the levels also leaves a see-through picture as see-through as it is.
         val sum = layer(0)
+        // An even blur, drawn before there was a gradient, leaves its effect on this layer.
+        sum.renderEffect = null
+        sum.clip = false
         sum.compositingStrategy = CompositingStrategy.Offscreen
         val strongest = levels.first().sigma
         if (blursReducedCopies) recordCopies(area, levels.first().scale, source)

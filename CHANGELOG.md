@@ -7,6 +7,7 @@
 - perf(android): draw the source of a `backdropBlur` with a gradient once per frame instead of once per blur level, so
   that scrolling under one misses fewer frames. Dense text under a strong blur comes out slightly darker than in 0.11.0,
   closer to an exact blur
+- fix: a `backdropBlur` that changes from an even blur to a gradient no longer keeps the even blur on top
 
 ## [0.11.0] — 2026-12-24
 
