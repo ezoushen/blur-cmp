@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.11.2] — 2026-12-25
+
+- perf(android): `PrewarmBlurOverlay` prepares the blur modifiers in small steps between the app's own frames, so that the
+  first launch after an install or update no longer freezes for a moment. The preparation as a whole takes longer
+
 ## [0.11.1] — 2026-12-24
 
 - perf(android): draw the source of a `backdropBlur` with a gradient once per frame instead of once per blur level, so
