@@ -427,10 +427,10 @@ which is why a modal presented from the app window rendered *under* the overlay.
 
 ## 4. Platform Comparison
 
-Target support from the Kotlin 2.3.20 / Compose Multiplatform 1.11.0 line is
+Target support from the Kotlin 2.4.20 / Compose Multiplatform 1.13.0 line is
 Android release, iosArm64, and iosSimulatorArm64. Apple x86_64 simulator
-artifacts are not published because Compose Multiplatform 1.11.0 no longer
-supports that target.
+artifacts are not published because Compose Multiplatform has not supported
+that target since 1.11.0.
 
 ```
   ┌─────────────────────┬──────────────────────┬──────────────────────┐

@@ -1,4 +1,6 @@
+import org.gradle.process.ExecOperations
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -52,6 +54,13 @@ dependencies {
     add("debugImplementation", libs.androidx.compose.ui.test.manifest)
 }
 
+interface Injected {
+    @get:Inject
+    val execOperations: ExecOperations
+}
+
+val execOperations = objects.newInstance<Injected>().execOperations
+
 // ── iOS Simulator run task ─────────────────────────────────────────────
 // Usage: ./gradlew :demoApp:runIosSimulator
 // Builds the framework, compiles the Swift app via xcodebuild, installs
@@ -90,7 +99,7 @@ tasks.register("runIosSimulator") {
         if (bootedUdid == null) {
             // Boot the default iPhone simulator
             val defaultSim = "iPhone 17 Pro"
-            exec { commandLine("xcrun", "simctl", "boot", defaultSim) }
+            execOperations.exec { commandLine("xcrun", "simctl", "boot", defaultSim) }
             // Re-query
             val requery = providers.exec {
                 commandLine("xcrun", "simctl", "list", "devices", "booted", "-j")
@@ -110,7 +119,7 @@ tasks.register("runIosSimulator") {
         logger.lifecycle("Using simulator: $bootedUdid")
 
         // Build via xcodebuild
-        exec {
+        execOperations.exec {
             workingDir = iosAppDir
             commandLine(
                 "xcodebuild",
@@ -132,9 +141,9 @@ tasks.register("runIosSimulator") {
         logger.lifecycle("Installing: ${appBundle.absolutePath}")
 
         // Install and launch
-        exec { commandLine("xcrun", "simctl", "install", bootedUdid, appBundle.absolutePath) }
-        exec { commandLine("xcrun", "simctl", "launch", bootedUdid, "io.github.ezoushen.blur.demo") }
-        exec { commandLine("open", "-a", "Simulator") }
+        execOperations.exec { commandLine("xcrun", "simctl", "install", bootedUdid, appBundle.absolutePath) }
+        execOperations.exec { commandLine("xcrun", "simctl", "launch", bootedUdid, "io.github.ezoushen.blur.demo") }
+        execOperations.exec { commandLine("open", "-a", "Simulator") }
 
         logger.lifecycle("App launched on simulator $bootedUdid")
     }
@@ -152,7 +161,7 @@ tasks.register("runAndroid") {
     doLast {
         val sdkDir = android.sdkDirectory
         val adb = File(sdkDir, "platform-tools/adb")
-        exec {
+        execOperations.exec {
             commandLine(
                 adb.absolutePath, "shell", "am", "start",
                 "-n", "io.github.ezoushen.blur.demo/.MainActivity",
@@ -164,7 +173,9 @@ tasks.register("runAndroid") {
 
 android {
     namespace = "io.github.ezoushen.blur.demo"
-    compileSdk = 35
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
     defaultConfig {
         applicationId = "io.github.ezoushen.blur.demo"
         minSdk = 24

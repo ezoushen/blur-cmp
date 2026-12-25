@@ -1,8 +1,8 @@
 # blur-cmp
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.ezoushen/blur-cmp?color=blue)](https://central.sonatype.com/artifact/io.github.ezoushen/blur-cmp)
-[![Kotlin](https://img.shields.io/badge/kotlin-2.3.20-purple?logo=kotlin)](https://kotlinlang.org)
-[![Compose Multiplatform](https://img.shields.io/badge/Compose_Multiplatform-1.11.0-8E2DE2)](https://www.jetbrains.com/lp/compose-multiplatform/)
+[![Kotlin](https://img.shields.io/badge/kotlin-2.4.20-purple?logo=kotlin)](https://kotlinlang.org)
+[![Compose Multiplatform](https://img.shields.io/badge/Compose_Multiplatform-1.13.0-8E2DE2)](https://www.jetbrains.com/lp/compose-multiplatform/)
 [![Platform](https://img.shields.io/badge/platform-Android%20%7C%20iOS-brightgreen)](#)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 [![CI](https://github.com/ezoushen/blur-cmp/actions/workflows/check.yml/badge.svg)](https://github.com/ezoushen/blur-cmp/actions/workflows/check.yml)
@@ -365,10 +365,10 @@ Uses `CABackdropLayer` extracted from `UIVisualEffectView`:
 
 ## Requirements
 
-- **Kotlin**: 2.3.20+
-- **Compose Multiplatform**: 1.11.0+
-- **Android Gradle Plugin**: 8.13.2+ recommended for Kotlin 2.3 Android metadata
-- **Android**: API 24+ (minSdk 24)
+- **Kotlin**: 2.4.0+
+- **Compose Multiplatform**: 1.13.0+
+- **Android Gradle Plugin**: 9.1.0+, which Compose 1.13 requires
+- **Android**: API 24+ (minSdk 24), built with `compileSdk` 37.1 or newer
 - **iOS**: 15+ on iosArm64 and iosSimulatorArm64
 
 Compose Multiplatform 1.11.0 no longer publishes Apple x86_64 artifacts. Projects that need the Intel iOS simulator target must stay on the last 0.7.x blur-cmp line or maintain a separate legacy build.

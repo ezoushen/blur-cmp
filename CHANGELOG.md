@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- chore: move to Compose Multiplatform 1.13.0 and Kotlin 2.4.20. Apps now need Compose Multiplatform 1.13.0, Kotlin 2.4.0,
+  and on Android the Android Gradle Plugin 9.1.0 and `compileSdk` 37.1
 - feat: `backdropBlur` and `contentBlur` take a `tintBlendMode`, one of the 12 `BlurBlendMode`s, for their tint. `contentBlur`
   has a new overload with a tint, whose strength is its alpha times `progress`; it colours only what the content covers
 - feat(android): `backdropBlur` and `contentBlur` also blur on Android 10 and 11. The blur is part of the frame it is shown
