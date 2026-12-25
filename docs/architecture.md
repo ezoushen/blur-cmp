@@ -53,9 +53,11 @@ RenderNode recording + RenderEffect blur:
   │     captureNode.setRenderEffect(                              │
   │       RenderEffect.createBlurEffect(r, r, CLAMP)             │
   │     )                                                         │
-  │     Tint via createChainEffect (controlled by TintOrder):      │
-  │       POST_BLUR: tint(blur(source)) — tint after blur (default)│
-  │       PRE_BLUR:  blur(tint(source)) — tint before blur         │
+  │     Tint (controlled by TintOrder):                           │
+  │       POST_BLUR: drawn over the result in onDraw (default)    │
+  │       PRE_BLUR:  color filter of a layer inside captureNode   │
+  │         Not chained to the blur: that tints the empty         │
+  │         outside too, and the blur draws it in at the edges    │
   │                                                               │
   │  3. RASTERIZE via HardwareRenderer → HardwareBuffer           │
   │     Severs the RenderNode graph (prevents circular ref)       │
@@ -90,7 +92,8 @@ RenderNode recording + RenderEffect blur:
 
 **BlurOverlayHost with explicit background** also gets an optimization:
 uses Compose `graphicsLayer { renderEffect = ... }` directly — no View
-pipeline at all. Supports all blend modes via `createChainEffect()`.
+pipeline at all. Supports all blend modes: a `POST_BLUR` tint via
+`createChainEffect()`, a `PRE_BLUR` tint as the color filter of a layer inside.
 
 Falls through to Kawase pipeline (Section 2.1+) when:
 - API < 31
