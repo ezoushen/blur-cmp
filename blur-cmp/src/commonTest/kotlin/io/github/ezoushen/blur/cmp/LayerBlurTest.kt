@@ -39,10 +39,28 @@ class LayerBlurTest {
 
     @Test
     fun aProgressiveBlurEndsSharpAndRunsEveryLevelAtTheSameSigma() {
-        val levels = blurLevels(strongest = 69f, progressive = true)
+        val levels = blurLevels(strongest = 69f, progressive = true, reduce = false)
         assertEquals(BlurLevel(0f, 1f), levels.last())
         levels.dropLast(1).forEach { assertEquals(MIN_BLUR_SIGMA, it.sigma * it.scale, absoluteTolerance = 0.01f) }
         assertEquals(69f, levels.first().sigma, absoluteTolerance = 0.01f)
+    }
+
+    /** At full size it alone would take as much GPU time as all the rest of the gradient. */
+    @Test
+    fun onReducedCopiesNoLevelOfAProgressiveBlurRunsAtFullSize() {
+        for (strongest in listOf(MIN_BLUR_SIGMA, 5f, 12f, 69f)) {
+            val full = blurLevels(strongest, progressive = true, reduce = false)
+            val reduced = blurLevels(strongest, progressive = true, reduce = true)
+
+            assertEquals(full.map { it.sigma }, reduced.map { it.sigma }, "strengths up to $strongest")
+            assertEquals(full[full.lastIndex - 1].copy(scale = 0.5f), reduced[reduced.lastIndex - 1], "the lightest blur up to $strongest")
+            assertEquals(full.dropLast(2), reduced.dropLast(2), "stronger levels up to $strongest")
+        }
+    }
+
+    @Test
+    fun aBlurTooLightForAReducedCopyKeepsItsSize() {
+        assertEquals(listOf(BlurLevel(2f, 1f), BlurLevel(0f, 1f)), blurLevels(strongest = 2f, progressive = true, reduce = true))
     }
 
     @Test
