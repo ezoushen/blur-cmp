@@ -3,6 +3,7 @@ package io.github.ezoushen.blur.cmp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -10,6 +11,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -139,76 +141,69 @@ internal class ContentBlurPainter(private val graphicsContext: GraphicsContext) 
             val taps = taps ?: TapBlur(graphicsContext).also { taps = it }
             taps.record(this, full, step.sigma, clip) { drawLayer(content) }
         }
+        val strength = if (tint.isSpecified) tint.alpha * progress.coerceIn(0f, 1f) else 0f
+        // Costs no layer of its own. A blend does: it has to be kept off what the picture leaves see-through.
+        val filter = if (strength > 0f && tintBlendMode == BlendMode.SrcOver) {
+            ColorFilter.tint(tint.copy(alpha = strength), BlendMode.SrcAtop)
+        } else {
+            null
+        }
+        blurred.colorFilter = if (step.weight < 1f) null else filter
         blurred.alpha = step.weight
         blurred.blendMode = if (step.weight < 1f) BlendMode.Plus else BlendMode.SrcOver
-        val drawBlurred: DrawScope.() -> Unit = {
-            stretched(from = blurred.size, to = full.toSize()) { drawLayer(blurred) }
-        }
         if (step.weight < 1f) {
             mix.compositingStrategy = CompositingStrategy.Offscreen
+            mix.colorFilter = filter
             mix.record(size = full) {
                 // Adding the two shares keeps translucent content exactly as translucent as it is.
                 drawLayer(content)
                 drawRect(Color.Black, alpha = 1f - step.weight, blendMode = BlendMode.DstIn)
-                drawBlurred()
+                stretched(from = blurred.size) { drawLayer(blurred) }
             }
         }
-        val drawPicture: DrawScope.() -> Unit = { if (step.weight < 1f) drawLayer(mix) else drawBlurred() }
-        val strength = tint.alpha * progress.coerceIn(0f, 1f)
-        val drawTinted: DrawScope.() -> Unit = if (tint.isSpecified && strength > 0f) {
+        val untinted = if (step.weight < 1f) mix else blurred
+        val shown = if (strength > 0f && filter == null) {
             val layers = tinted ?: TintLayers(graphicsContext).also { tinted = it }
-            layers.record(this, full, tint, tintBlendMode, strength, drawPicture)
-            val drawResult: DrawScope.() -> Unit = { drawLayer(layers.result) }
-            drawResult
+            layers.record(this, untinted, tint, tintBlendMode, strength)
         } else {
-            drawPicture
+            untinted
         }
-        if (clip) clipRect { drawTinted() } else translate(-margin, -margin) { drawTinted() }
+        val drawShown: DrawScope.() -> Unit = { stretched(from = shown.size, to = full.toSize()) { drawLayer(shown) } }
+        if (clip) clipRect { drawShown() } else translate(-margin, -margin) { drawShown() }
     }
 }
 
 /**
- * The blurred picture with a tint over it that colours only what the picture covers. That is the picture with, drawn
- * over it by source-atop, the tint blended with the picture at its strength. Elsewhere the tint alone would show, so
- * the blended copy is opaque and only source-atop keeps it within the picture.
+ * The blurred picture with a tint blended over it that colours only what the picture covers. That is the picture with,
+ * drawn over it by source-atop, the tint blended with the picture at its strength. Elsewhere the tint alone would show,
+ * so the blended copy is opaque and only source-atop keeps it within the picture.
  */
 private class TintLayers(private val graphicsContext: GraphicsContext) {
     /** The picture, kept in a layer of its own as the blend draws it twice and a blur would be run for each. */
-    private val picture = graphicsContext.createGraphicsLayer()
+    private val copy = graphicsContext.createGraphicsLayer()
     private val blended = graphicsContext.createGraphicsLayer()
-    val result = graphicsContext.createGraphicsLayer()
+    private val result = graphicsContext.createGraphicsLayer()
 
-    fun release() = listOf(picture, blended, result).forEach(graphicsContext::releaseGraphicsLayer)
-
-    fun record(
-        scope: DrawScope,
-        size: IntSize,
-        tint: Color,
-        blendMode: BlendMode,
-        strength: Float,
-        drawPicture: DrawScope.() -> Unit,
-    ) = with(scope) {
-        result.compositingStrategy = CompositingStrategy.Offscreen
-        if (blendMode == BlendMode.SrcOver) {
-            result.record(size = size) {
-                drawPicture()
-                drawRect(tint.copy(alpha = strength), blendMode = BlendMode.SrcAtop)
-            }
-            return@with
-        }
-        picture.compositingStrategy = CompositingStrategy.Offscreen
-        picture.record(size = size) { drawPicture() }
-        blended.compositingStrategy = CompositingStrategy.Offscreen
-        blended.alpha = strength
+    init {
+        for (layer in listOf(copy, blended, result)) layer.compositingStrategy = CompositingStrategy.Offscreen
         blended.blendMode = BlendMode.SrcAtop
-        blended.record(size = size) {
-            drawLayer(picture)
+    }
+
+    fun release() = listOf(copy, blended, result).forEach(graphicsContext::releaseGraphicsLayer)
+
+    /** The result is as large as [picture], which can be a small copy still to be stretched. */
+    fun record(scope: DrawScope, picture: GraphicsLayer, tint: Color, blendMode: BlendMode, strength: Float) = with(scope) {
+        copy.record(size = picture.size) { drawLayer(picture) }
+        blended.alpha = strength
+        blended.record(size = picture.size) {
+            drawLayer(copy)
             drawRect(tint.copy(alpha = 1f), blendMode = blendMode)
         }
-        result.record(size = size) {
-            drawLayer(picture)
+        result.record(size = picture.size) {
+            drawLayer(copy)
             drawLayer(blended)
         }
+        result
     }
 }
 
