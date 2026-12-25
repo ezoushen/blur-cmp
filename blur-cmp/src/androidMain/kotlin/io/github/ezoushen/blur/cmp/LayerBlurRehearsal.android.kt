@@ -36,7 +36,7 @@ import kotlin.coroutines.resume
  * Draws the [LayerBlurRehearsal] into a buffer nobody sees. All windows share one render thread, so each scene waits
  * for a pause in which it holds up no frame.
  */
-@RequiresApi(Build.VERSION_CODES.S)
+@RequiresApi(Build.VERSION_CODES.Q)
 internal suspend fun rehearseLayerBlurs(view: View, graphicsContext: GraphicsContext, text: TextLayoutResult) {
     val (width, height) = LayerBlurRehearsal.SIZE
     val usage = HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE
@@ -73,7 +73,7 @@ internal suspend fun rehearseLayerBlurs(view: View, graphicsContext: GraphicsCon
 
 private const val LONGEST_WAIT_MS = 1_000L
 
-@RequiresApi(Build.VERSION_CODES.S)
+@RequiresApi(Build.VERSION_CODES.Q)
 private suspend fun HardwareRenderer.awaitDraw() = suspendCancellableCoroutine { continuation ->
     createRenderRequest()
         .setFrameCommitCallback(Runnable::run) { continuation.resume(Unit) }
@@ -112,18 +112,9 @@ private const val PAUSE_MS = 50L
  */
 private class LayerBlurParts(private val graphicsContext: GraphicsContext, shapeByShape: List<DrawScope.() -> Unit>) {
     private val layers = mutableListOf<GraphicsLayer>()
+    private val taps = TapBlur(graphicsContext)
 
-    val scenes: List<DrawScope.() -> Unit> = listOf(
-        layer(picture = plain),
-        blurred(LIGHT, 0f, TileMode.Clamp),
-        blurred(0f, LIGHT, TileMode.Clamp),
-        blurred(LIGHT, LIGHT, TileMode.Clamp),
-        blurred(HEAVY, 0f, TileMode.Clamp),
-        blurred(LIGHTEST, 0f, TileMode.Clamp),
-        blurred(0f, LIGHTEST, TileMode.Clamp),
-        blurred(LIGHT, 0f, TileMode.Decal),
-        blurred(0f, LIGHT, TileMode.Decal),
-    ) + shapeByShape + listOf(
+    val scenes: List<DrawScope.() -> Unit> = listOf(layer(picture = plain)) + blurs() + shapeByShape + listOf(
         layer { drawRect(fade()) },
         layer(blendMode = BlendMode.Plus, picture = plain),
         layer(scale = 0.5f, picture = layer(scale = 0.5f, picture = plain)),
@@ -133,7 +124,28 @@ private class LayerBlurParts(private val graphicsContext: GraphicsContext, shape
         },
     )
 
-    fun release() = layers.forEach(graphicsContext::releaseGraphicsLayer)
+    fun release() {
+        layers.forEach(graphicsContext::releaseGraphicsLayer)
+        taps.release()
+    }
+
+    private fun blurs(): List<DrawScope.() -> Unit> = if (hasBlurEffect) {
+        listOf(
+            blurred(LIGHT, 0f, TileMode.Clamp),
+            blurred(0f, LIGHT, TileMode.Clamp),
+            blurred(LIGHT, LIGHT, TileMode.Clamp),
+            blurred(HEAVY, 0f, TileMode.Clamp),
+            blurred(LIGHTEST, 0f, TileMode.Clamp),
+            blurred(0f, LIGHTEST, TileMode.Clamp),
+            blurred(LIGHT, 0f, TileMode.Decal),
+            blurred(0f, LIGHT, TileMode.Decal),
+        )
+    } else {
+        listOf {
+            val blurred = taps.record(this, size.toIntSize(), MIN_BLUR_SIGMA, clip = true, plain)
+            stretched(from = blurred.size) { drawLayer(blurred) }
+        }
+    }
 
     private fun blurred(radiusX: Float, radiusY: Float, edge: TileMode) = layer(picture = plain).also {
         layers.last().renderEffect = BlurEffect(radiusX, radiusY, edge)

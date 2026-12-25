@@ -124,7 +124,7 @@ Box {
 Scene(Modifier.contentBlur(40.dp) { progress.value })  // read while drawing: no recomposition
 ```
 
-Neither blurs where `isLayerBlurSupported` is false (Android 11 and older). The content stays sharp there, and
+Neither blurs where `isLayerBlurSupported` is false (Android 9 and older). The content stays sharp there, and
 `backdropBlur` draws nothing at all, not even its `background` and `tint`, so give the bar a background of its own.
 
 ### Prewarming

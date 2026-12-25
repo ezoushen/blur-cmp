@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- feat(android): `backdropBlur` and `contentBlur` also blur on Android 10 and 11. The blur is part of the frame it is shown
+  in, as on newer versions, so it stays in step with what moves under it
 - perf(android): a `backdropBlur` with a gradient takes about 40% less GPU work on Android 12+, and looks the same. Its
   lightest blur ran at full size and cost as much as all the others together. On a Pixel 4a, two such blurs over scrolling
   content missed a fifth of all frames and now miss none

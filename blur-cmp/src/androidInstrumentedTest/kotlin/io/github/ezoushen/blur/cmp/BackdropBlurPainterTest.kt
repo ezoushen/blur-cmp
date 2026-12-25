@@ -19,7 +19,7 @@ import kotlin.test.assertEquals
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-@SdkSuppress(minSdkVersion = 31)
+@SdkSuppress(minSdkVersion = 29)
 class BackdropBlurPainterTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val activity = instrumentation.startActivitySync(

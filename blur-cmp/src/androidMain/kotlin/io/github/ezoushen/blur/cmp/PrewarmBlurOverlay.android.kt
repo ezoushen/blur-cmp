@@ -7,8 +7,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.rememberTextMeasurer
-import io.github.ezoushen.blur.engine.BackdropRenderers
-import io.github.ezoushen.blur.engine.LayerBlurGlEngine
 import kotlinx.coroutines.delay
 
 @Composable
@@ -23,12 +21,7 @@ actual fun PrewarmBlurOverlay() {
         delay(LAUNCH_MS)
         if (blursRehearsed) return@LaunchedEffect
         blursRehearsed = true
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            rehearseLayerBlurs(view, graphicsContext, textMeasurer.measure("Aa"))
-        } else {
-            val app = context.applicationContext ?: context
-            BackdropRenderers.handler.post { LayerBlurGlEngine.ensureReady(app) }
-        }
+        rehearseLayerBlurs(view, graphicsContext, textMeasurer.measure("Aa"))
     }
 }
 

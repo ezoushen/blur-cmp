@@ -3,65 +3,25 @@ package io.github.ezoushen.blur.cmp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
-import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toSize
 import kotlin.math.ceil
 
 /**
- * Whether [contentBlur] and [backdropBlur] blur on this device. Supported on iOS and Android 10+ (API 29+):
- * Android 12+ uses native `RenderEffect`, while Android 10–11 uses an off-thread OpenGL renderer.
- * On older Android versions content stays sharp and [backdropBlur] draws nothing.
+ * Whether [contentBlur] and [backdropBlur] blur on this device. Android can only from version 10 on. Before that the
+ * content stays sharp and [backdropBlur] draws nothing, so a design that relies on either needs a fallback.
  */
-expect val isLayerBlurSupported: Boolean
+val isLayerBlurSupported: Boolean get() = hasBlurEffect || blursWithoutEffect
 
-/** Whether the native Compose `GraphicsLayer.renderEffect` path should be used instead of a platform fallback. */
-internal expect val usesNativeLayerBlur: Boolean
+/** Whether a layer can have an effect that blurs it. */
+internal expect val hasBlurEffect: Boolean
 
-internal interface PlatformBackdropBlurSession {
-    fun draw(
-        scope: DrawScope,
-        sourceLayer: GraphicsLayer,
-        sourceOffset: Offset,
-        sigma: Float,
-        gradient: BlurGradientType?,
-        background: Color,
-        tint: Color,
-    )
-
-    fun onSourceChanged()
-
-    fun release()
-}
-
-internal interface PlatformContentBlurSession {
-    fun draw(
-        scope: ContentDrawScope,
-        heaviestSigma: Float,
-        sigma: Float,
-        clip: Boolean,
-    )
-
-    fun release()
-}
-
-internal expect fun createPlatformBackdropBlurSession(
-    node: DrawModifierNode,
-    consumer: CompositionLocalConsumerModifierNode,
-    sourceProvider: () -> GraphicsLayer?,
-): PlatformBackdropBlurSession?
-
-internal expect fun createPlatformContentBlurSession(
-    node: DrawModifierNode,
-    consumer: CompositionLocalConsumerModifierNode,
-): PlatformContentBlurSession?
+/** Whether a layer drawn into others is up to date in all of them in the same frame, as a [TapBlur] needs. */
+internal expect val blursWithoutEffect: Boolean
 
 /**
  * Whether a layer drawn smaller really has fewer pixels to blur. Android gives each layer with an effect a texture of its

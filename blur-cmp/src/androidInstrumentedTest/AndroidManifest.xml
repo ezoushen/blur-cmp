@@ -4,9 +4,5 @@
         <activity
             android:name="io.github.ezoushen.blur.engine.BackdropTestActivity"
             android:exported="false" />
-        <activity
-            android:name="androidx.activity.ComponentActivity"
-            android:exported="true"
-            android:theme="@android:style/Theme.Material.NoActionBar" />
     </application>
 </manifest>

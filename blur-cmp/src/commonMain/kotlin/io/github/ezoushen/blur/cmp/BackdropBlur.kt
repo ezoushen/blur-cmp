@@ -24,7 +24,6 @@ import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -65,8 +64,6 @@ class BackdropBlurState internal constructor() {
     }
 
     internal fun onSourceMoved() = effects.forEach(BackdropBlurNode::onSourceMoved)
-
-    internal fun onSourceDrawn() = effects.forEach(BackdropBlurNode::onSourceDrawn)
 
     internal fun add(effect: BackdropBlurNode) { effects += effect }
     internal fun remove(effect: BackdropBlurNode) { effects -= effect }
@@ -130,9 +127,6 @@ internal class BackdropBlurSourceNode(private var state: BackdropBlurState) :
         }
         layer.record { this@draw.drawContent() }
         drawLayer(layer)
-        if (!usesNativeLayerBlur) {
-            Snapshot.withoutReadObservation(state::onSourceDrawn)
-        }
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -180,11 +174,10 @@ internal class BackdropBlurNode(
     var gradient: BlurGradientType?,
     var background: Color,
     var tint: Color,
-) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode, CompositionLocalConsumerModifierNode {
+) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
     private var here: LayoutCoordinates? = null
     private var sourceOffset by mutableStateOf(Offset.Zero)
     private var painter: BackdropBlurPainter? = null
-    private var platformSession: PlatformBackdropBlurSession? = null
 
     override fun onAttach() = state.add(this)
 
@@ -192,8 +185,6 @@ internal class BackdropBlurNode(
         state.remove(this)
         painter?.release()
         painter = null
-        platformSession?.release()
-        platformSession = null
     }
 
     fun moveTo(newState: BackdropBlurState) {
@@ -214,30 +205,13 @@ internal class BackdropBlurNode(
         val from = state.source?.coordinates?.takeIf { it.isAttached } ?: return
         val to = here?.takeIf { it.isAttached } ?: return
         sourceOffset = to.localPositionOf(from, Offset.Zero)
-        platformSession?.onSourceChanged()
-    }
-
-    fun onSourceDrawn() {
-        platformSession?.onSourceChanged()
     }
 
     override fun ContentDrawScope.draw() {
         val picture = state.source?.picture
-        if (picture != null && !hasNoArea && isLayerBlurSupported) {
-            val sigma = blurSigma(radius.toPx())
-            if (!usesNativeLayerBlur) {
-                val session = platformSession
-                    ?: createPlatformBackdropBlurSession(this@BackdropBlurNode, this@BackdropBlurNode) {
-                        state.source?.picture
-                    }?.also { platformSession = it }
-                if (session != null) {
-                    session.draw(this, picture, sourceOffset, sigma, gradient, background, tint)
-                    drawContent()
-                    return
-                }
-            }
+        if (picture != null && !hasNoArea) {
             val painter = painter ?: BackdropBlurPainter(requireGraphicsContext()).also { painter = it }
-            painter.draw(this, sigma, gradient, background, tint) {
+            painter.draw(this, blurSigma(radius.toPx()), gradient, background, tint) {
                 translate(sourceOffset.x, sourceOffset.y) { drawLayer(picture) }
             }
         }
@@ -247,14 +221,19 @@ internal class BackdropBlurNode(
 
 internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext) {
     private val layers = mutableListOf<GraphicsLayer>()
-    private val copies = mutableListOf<GraphicsLayer>()
+    private val copies = HalvedCopies(graphicsContext)
+    private var evenTaps: TapBlur? = null
+    private val taps = mutableListOf<TapBlur>()
     private val masks = LastValue<List<Brush>>()
     private val tintBrush = LastValue<Brush>()
 
     fun release() {
-        (layers + copies).forEach(graphicsContext::releaseGraphicsLayer)
+        layers.forEach(graphicsContext::releaseGraphicsLayer)
         layers.clear()
-        copies.clear()
+        copies.release()
+        evenTaps?.release()
+        taps.forEach(TapBlur::release)
+        taps.clear()
     }
 
     fun draw(
@@ -282,8 +261,13 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         val levels = blurLevels(sigma, progressive = fade != null)
         val area = size.toIntSize()
         if (fade == null) {
-            layer(0).recordBlurred(this, area, levels.single().sigma, levels.single().scale, clip = true, source)
-            return stretched(from = layer(0).size) { drawLayer(layer(0)) }
+            val blurred = if (hasBlurEffect) {
+                layer(0).apply { recordBlurred(this@drawBlurred, area, sigma, levels.single().scale, clip = true, source) }
+            } else {
+                val taps = evenTaps ?: TapBlur(graphicsContext).also { evenTaps = it }
+                taps.record(this, area, sigma, clip = true, source)
+            }
+            return stretched(from = blurred.size) { drawLayer(blurred) }
         }
 
         // Each level counts where the gradient asks for about its strength. The shares add up to one everywhere, so
@@ -299,7 +283,10 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
                 fade.brush(area.scaledBy(level.fadedAt).toSize()) { Color.Black.copy(alpha = levels.shareOf(i, it * strongest)) }
             }
         }
-        if (blursReducedCopies) recordCopies(area, levels.first().scale, source)
+        if (blursReducedCopies) {
+            val smallest = if (hasBlurEffect) halvings(levels.first().scale) else tapHalvings(sigma)
+            copies.record(this, area, 0..smallest, exact = !hasBlurEffect, source)
+        }
         levels.forEachIndexed { i, level ->
             val share = layer(2 * i + 1)
             share.compositingStrategy = CompositingStrategy.Offscreen
@@ -307,8 +294,11 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
             share.record(size = area.scaledBy(level.fadedAt)) {
                 val picture = if (blursReducedCopies) copyFor(area, level.scale) else source
                 if (level.sigma > 0f) {
-                    val blurred = layer(2 * i + 2)
-                    blurred.recordBlurred(this, area, level.sigma, level.scale, clip = true, picture)
+                    val blurred = if (hasBlurEffect) {
+                        layer(2 * i + 2).also { it.recordBlurred(this, area, level.sigma, level.scale, clip = true, picture) }
+                    } else {
+                        taps(i).record(this, copies, level.sigma, clip = true)
+                    }
                     stretched(from = blurred.size) { drawLayer(blurred) }
                 } else {
                     picture()
@@ -329,24 +319,11 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
     }
 
     /**
-     * Android draws a source again for every layer it is recorded into. This draws it once, into the first of [copies].
-     * Each of the others is half the size of the one before: drawn any smaller, a picture would lose whole pixels.
+     * Draws the smallest copy that is no smaller than [scale] asks for, over all of [area].
      *
      * Making a stronger blur from a lighter one instead costs more than it saves. Android runs the blur of a layer again
      * for each place the layer is drawn in.
      */
-    private fun DrawScope.recordCopies(area: IntSize, smallestScale: Float, source: DrawScope.() -> Unit) {
-        for (i in 0..halvings(smallestScale)) {
-            if (i == copies.size) copies += graphicsContext.createGraphicsLayer()
-            val copy = copies[i]
-            copy.compositingStrategy = CompositingStrategy.Offscreen
-            copy.record(size = area.scaledBy(1f / (1 shl i))) {
-                if (i == 0) source() else stretched(from = copies[i - 1].size) { drawLayer(copies[i - 1]) }
-            }
-        }
-    }
-
-    /** Draws the smallest copy that is no smaller than [scale] asks for, over all of [area]. */
     private fun copyFor(area: IntSize, scale: Float): DrawScope.() -> Unit {
         val copy = copies[halvings(scale)]
         return { stretched(from = copy.size, to = area.toSize()) { drawLayer(copy) } }
@@ -355,6 +332,11 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
     private fun layer(index: Int): GraphicsLayer {
         while (layers.size <= index) layers += graphicsContext.createGraphicsLayer()
         return layers[index]
+    }
+
+    private fun taps(index: Int): TapBlur {
+        while (taps.size <= index) taps += TapBlur(graphicsContext, THREE_PASSES)
+        return taps[index]
     }
 }
 
