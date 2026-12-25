@@ -86,6 +86,32 @@ class LayerBlurDrawingTest {
         assertTrue(widths == widths.sortedDescending() && widths.first() > 100 && widths.last() <= 6, "edge widths $widths")
     }
 
+    /** A sharp picture mixed into a strong blur is only fainter, so text under it can still be read. */
+    @Test
+    fun fineDetailIsGoneWhereverAGradientBlurs() {
+        val picture = screenshotOf {
+            val state = rememberBackdropBlurState()
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.fillMaxSize().backdropBlurSource(state).drawBehind {
+                        drawRect(Color.White)
+                        for (x in 0 until size.width.toInt() step 8) drawRect(Color.Black, Offset(x.toFloat(), 0f), Size(4f, size.height))
+                    },
+                )
+                val height = with(LocalDensity.current) { STRIP_PX.toDp() }
+                Box(
+                    Modifier.fillMaxWidth().height(height)
+                        .backdropBlur(state, 43.dp, BlurGradientType.verticalTopToBottom()),
+                )
+            }
+        }
+        val middle = picture.width / 2 - 40..picture.width / 2 + 40
+        fun contrast(row: Int) = middle.map { AndroidColor.red(picture.getPixel(it, TOP_PX + row)) }.let { it.max() - it.min() }
+
+        for (row in STRIP_PX / 4..STRIP_PX * 9 / 10 step 10) assertTrue(contrast(row) <= 40, "contrast ${contrast(row)} in row $row")
+        assertTrue(contrast(STRIP_PX - 1) > 200, "contrast ${contrast(STRIP_PX - 1)} at the sharp end")
+    }
+
     @Test
     fun anEvenBlurThatTurnsIntoAGradientEndsSharp() {
         val gradient = mutableStateOf<BlurGradientType?>(null)

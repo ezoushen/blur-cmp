@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -91,6 +92,48 @@ class LayerBlurDrawingTest {
         assertEquals(widths.sortedDescending(), widths)
         assertTrue(widths.first() > 60 && widths.last() <= 4, "edge widths $widths")
         assertTrue(picture.at(100, 100).alpha > 0.99f)
+    }
+
+    /** A sharp picture mixed into a strong blur is only fainter, so text under it can still be read. */
+    @Test
+    fun fineDetailIsGoneWhereverAGradientBlurs() {
+        val picture = render {
+            val state = rememberBackdropBlurState()
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().backdropBlurSource(state).drawBehind { drawStripes() })
+                Box(Modifier.fillMaxSize().backdropBlur(state, 40.dp, BlurGradientType.verticalTopToBottom()))
+            }
+        }
+        fun contrast(y: Int) = (60..140).map { x -> picture.at(x, y).red }.let { it.max() - it.min() }
+
+        for (y in 60..150 step 10) assertTrue(contrast(y) < 0.05f, "contrast ${contrast(y)} at y $y")
+        assertTrue(contrast(199) > 0.8f, "contrast ${contrast(199)} at the sharp end")
+    }
+
+    @Test
+    fun aGradientBlurThatChangesLooksLikeANewOne() {
+        for ((name, next) in mapOf(
+            "height" to Look(height = 120),
+            "radius" to Look(radius = 12),
+            "gradient" to Look(gradient = BlurGradientType.spotlight()),
+            "tint" to Look(tint = Color.Black),
+        )) {
+            val look = mutableStateOf(Look())
+            val scene = ImageComposeScene(200, 200) { Backdrop(look.value) }
+            try {
+                scene.picture(0)
+                val before = scene.picture(1)
+                look.value = next
+                scene.picture(2)
+                val changed = scene.picture(3)
+                val new = render { Backdrop(next) }
+                val points = (2 until 200 step 14).flatMap { x -> (2 until 200 step 14).map { y -> x to y } }
+                assertTrue(points.any { (x, y) -> before.at(x, y) != new.at(x, y) }, "$name changes nothing")
+                points.forEach { (x, y) -> assertColor(new.at(x, y), changed.at(x, y), "$name at $x, $y") }
+            } finally {
+                scene.close()
+            }
+        }
     }
 
     @Test
@@ -203,6 +246,18 @@ class LayerBlurDrawingTest {
         }
     }
 
+    private class Look(
+        val height: Int = 200,
+        val radius: Int = 40,
+        val gradient: BlurGradientType = BlurGradientType.verticalTopToBottom(),
+        val tint: Color = Color.Green,
+    )
+
+    @Composable
+    private fun Backdrop(look: Look) = Backdrop(Modifier.size(200.dp, look.height.dp)) {
+        backdropBlur(it, look.radius.dp, look.gradient, tint = look.tint.copy(alpha = 0.5f))
+    }
+
     @Composable
     private fun Backdrop(element: Modifier, effect: Modifier.(BackdropBlurState) -> Modifier) {
         val state = rememberBackdropBlurState()
@@ -232,6 +287,12 @@ class LayerBlurDrawingTest {
     )
 
     private fun assertMixed(actual: Color) = assertTrue(actual.red in 0.2f..0.8f && actual.blue in 0.2f..0.8f, "not blurred: $actual")
+}
+
+/** As fine as the strokes of small text. */
+private fun DrawScope.drawStripes() {
+    drawRect(Color.White)
+    for (x in 0 until size.width.toInt() step 8) drawRect(Color.Black, Offset(x.toFloat(), 0f), Size(4f, size.height))
 }
 
 private fun Modifier.drawNothing() = drawWithContent { clipRect(0f, 0f, 0f, 0f) { this@drawWithContent.drawContent() } }
