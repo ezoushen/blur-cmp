@@ -3,10 +3,9 @@ package io.github.ezoushen.blur.cmp
 /**
  * Blend modes for tint color compositing over the blurred content.
  *
- * All 12 modes are supported on both platforms:
+ * All 12 modes are supported on Android 10+ and iOS:
  * - Android API 29+: full native support via android.graphics.BlendMode
- * - Android API 24-28: Normal, Multiply, Screen, Overlay, Darken, Lighten
- *   natively; others gracefully degrade to Normal
+ * - Android API 24-28: every mode is drawn as Normal
  * - iOS 15+: full native support via CALayer compositingFilter
  */
 enum class BlurBlendMode {

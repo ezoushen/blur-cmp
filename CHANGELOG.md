@@ -9,6 +9,8 @@
   content missed a fifth of all frames and now miss none
 - perf: a `backdropBlur` with a gradient keeps its masks and its tint between draws instead of building them again each
   time. With four blurs on one screen, a Pixel 4a spends about a quarter less time per frame drawing on the UI thread
+- fix(android): a tint with `TintOrder.PRE_BLUR` shows in every overlay and blur view on Android 10 and up, in all blend
+  modes. Only dialogs and blurs over a `SurfaceView` showed it before
 
 ## [0.11.2] — 2026-12-25
 
