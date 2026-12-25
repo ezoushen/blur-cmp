@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- feat: `backdropBlur` and `contentBlur` take a `tintBlendMode`, one of the 12 `BlurBlendMode`s, for their tint. `contentBlur`
+  has a new overload with a tint, whose strength is its alpha times `progress`; it colours only what the content covers
 - feat(android): `backdropBlur` and `contentBlur` also blur on Android 10 and 11. The blur is part of the frame it is shown
   in, as on newer versions, so it stays in step with what moves under it
 - perf(android): a `backdropBlur` with a gradient takes about 40% less GPU work on Android 12+, and looks the same. Its

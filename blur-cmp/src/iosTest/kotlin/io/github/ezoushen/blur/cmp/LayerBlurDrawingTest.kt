@@ -246,6 +246,76 @@ class LayerBlurDrawingTest {
         }
     }
 
+    @Test
+    fun backdropBlurTintsWithEachBlendMode() {
+        for (mode in BlurBlendMode.entries) {
+            val picture = render { Flat { state -> Modifier.fillMaxSize().backdropBlur(state, 40.dp, tint = TINT, tintBlendMode = mode) } }
+            assertColor(BLENDED.getValue(mode), picture.at(100, 100), "backdropBlur in $mode")
+        }
+    }
+
+    @Test
+    fun aGradientBlurTintsWithEachBlendModeAndTheTintFadesWithTheBlur() {
+        for (mode in BlurBlendMode.entries) {
+            val picture = render {
+                Flat { state -> Modifier.fillMaxSize().backdropBlur(state, 40.dp, BlurGradientType.verticalTopToBottom(), tint = TINT, tintBlendMode = mode) }
+            }
+            assertColor(BLENDED.getValue(mode), picture.at(100, 2), "top of a gradient in $mode")
+            assertColor(PICTURE, picture.at(100, 198), "bottom of a gradient in $mode")
+        }
+    }
+
+    @Test
+    fun contentBlurTintsWithEachBlendMode() {
+        for (mode in BlurBlendMode.entries) {
+            val picture = render { Box(Modifier.fillMaxSize().contentBlur(40.dp, TINT, mode).background(PICTURE)) }
+            assertColor(BLENDED.getValue(mode), picture.at(100, 100), "contentBlur in $mode")
+        }
+    }
+
+    @Test
+    fun theTintOfAContentBlurIsItsAlphaTimesProgress() {
+        for (mode in listOf(BlurBlendMode.Normal, BlurBlendMode.Multiply, BlurBlendMode.Difference)) {
+            // Up to 0.1 the blur is still being mixed in on Android, so the tint has to be right there too.
+            for (progress in listOf(0f, 0.03f, 0.1f, 0.5f)) {
+                val picture = render { Box(Modifier.fillMaxSize().contentBlur(40.dp, TINT, mode) { progress }.background(PICTURE)) }
+                assertColor(expectedTint(mode, progress = progress), picture.at(100, 100), "$mode at progress $progress")
+            }
+        }
+    }
+
+    @Test
+    fun aSeeThroughContentBlurShowsAsMuchOfWhatIsUnderItAsWithoutTheTint() {
+        for (mode in BlurBlendMode.entries) {
+            val picture = render {
+                Box(Modifier.fillMaxSize().background(Color.White)) {
+                    Box(Modifier.fillMaxSize().contentBlur(40.dp, TINT, mode).background(PICTURE.copy(alpha = 0.5f)))
+                }
+            }
+            assertColor(expectedTint(mode, coverage = 0.5f), picture.at(100, 100), "half see-through content in $mode")
+        }
+    }
+
+    @Test
+    fun anUnclippedContentBlurTintsOnlyWhatItCovers() {
+        fun picture(mode: BlurBlendMode?) = render {
+            Box(Modifier.fillMaxSize().background(Color.White)) {
+                val blur = if (mode == null) Modifier.contentBlur(20.dp, clip = false) else Modifier.contentBlur(20.dp, TINT, mode, clip = false)
+                Box(Modifier.offset(80.dp, 80.dp).size(40.dp).then(blur).background(PICTURE))
+            }
+        }
+        for (mode in BlurBlendMode.entries) {
+            val plain = picture(null)
+            val tinted = picture(mode)
+            // Out from the middle of an edge the blur has spread and covers the white only in part.
+            for (x in listOf(100, 112, 120, 126, 132, 140)) {
+                // The blue channel has the most room between the picture and the white.
+                val coverage = ((1f - plain.at(x, 100).blue) / (1f - PICTURE.blue)).coerceIn(0f, 1f)
+                assertColor(expectedTint(mode, coverage), tinted.at(x, 100), "unclipped in $mode at x $x")
+            }
+        }
+    }
+
     private class Look(
         val height: Int = 200,
         val radius: Int = 40,
@@ -265,6 +335,33 @@ class LayerBlurDrawingTest {
             Box(Modifier.fillMaxSize().backdropBlurSource(state).then(halves))
             Box(element.effect(state))
         }
+    }
+
+    /** A flat picture and a half transparent tint over it: a blur leaves the picture as it is, so only the tint shows. */
+    @Composable
+    private fun Flat(effect: (BackdropBlurState) -> Modifier) {
+        val state = rememberBackdropBlurState()
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().backdropBlurSource(state).background(PICTURE))
+            Box(effect(state))
+        }
+    }
+
+    /** The tint over [PICTURE] as W3C source-atop gives it: where the picture is see-through the tint is only partly blended. */
+    private fun expectedTint(mode: BlurBlendMode, coverage: Float = 1f, progress: Float = 1f): Color {
+        // [BLENDED] is half the tint over the picture, so twice it less the picture is the fully blended colour.
+        val blended = BLENDED.getValue(mode)
+        fun channel(picture: Float, half: Float, tint: Float): Float {
+            val full = (2 * half - picture).coerceIn(0f, 1f)
+            val under = (1 - coverage) * tint + coverage * full
+            val strength = TINT.alpha * progress
+            return (1 - coverage) + coverage * (strength * under + (1 - strength) * picture)
+        }
+        return Color(
+            channel(PICTURE.red, blended.red, TINT.red),
+            channel(PICTURE.green, blended.green, TINT.green),
+            channel(PICTURE.blue, blended.blue, TINT.blue),
+        )
     }
 
     private fun render(content: @Composable () -> Unit): Bitmap {
@@ -288,6 +385,25 @@ class LayerBlurDrawingTest {
 
     private fun assertMixed(actual: Color) = assertTrue(actual.red in 0.2f..0.8f && actual.blue in 0.2f..0.8f, "not blurred: $actual")
 }
+
+private val PICTURE = Color(204, 102, 51)
+private val TINT = Color(0.4f, 0.6f, 0.9f, 0.5f)
+
+/** What the blend formulas of the W3C compositing specification give for [TINT] over [PICTURE]. */
+private val BLENDED = mapOf(
+    BlurBlendMode.Normal to Color(153, 128, 140),
+    BlurBlendMode.ColorDodge to Color(230, 178, 153),
+    BlurBlendMode.ColorBurn to Color(166, 51, 40),
+    BlurBlendMode.Multiply to Color(143, 82, 48),
+    BlurBlendMode.Screen to Color(214, 148, 143),
+    BlurBlendMode.Overlay to Color(199, 112, 71),
+    BlurBlendMode.SoftLight to Color(200, 108, 76),
+    BlurBlendMode.HardLight to Color(184, 117, 133),
+    BlurBlendMode.Darken to Color(153, 102, 51),
+    BlurBlendMode.Lighten to Color(204, 128, 140),
+    BlurBlendMode.Difference to Color(153, 76, 115),
+    BlurBlendMode.Exclusion to Color(173, 117, 120),
+)
 
 /** As fine as the strokes of small text. */
 private fun DrawScope.drawStripes() {

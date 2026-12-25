@@ -113,6 +113,7 @@ Box {
             gradient = BlurGradientType.verticalTopToBottom(EaseIn::transform),  // null = even blur
             background = Color.White.copy(alpha = 0.8f),  // under the blurred picture
             tint = Color.White.copy(alpha = 0.8f),        // over it, fading with the blur
+            tintBlendMode = BlurBlendMode.Normal,         // how the tint combines with what is under it
         ),
     )
 }
@@ -122,6 +123,14 @@ Box {
 
 ```kotlin
 Scene(Modifier.contentBlur(40.dp) { progress.value })  // read while drawing: no recomposition
+```
+
+With a tint, the content is tinted as it blurs. The tint's strength is its alpha times `progress`, so the content is
+untouched at 0, and it colours only what the content covers: where the content is see-through, what is under it shows
+through as much as without the tint.
+
+```kotlin
+Scene(Modifier.contentBlur(40.dp, tint = Color.Black.copy(alpha = 0.4f), tintBlendMode = BlurBlendMode.Multiply) { progress.value })
 ```
 
 Neither blurs where `isLayerBlurSupported` is false (Android 9 and older). The content stays sharp there, and
@@ -248,6 +257,9 @@ BlurOverlayConfig(
 Available modes: `Normal`, `ColorDodge`, `ColorBurn`, `Multiply`, `Screen`, `Overlay`, `SoftLight`, `HardLight`, `Darken`, `Lighten`, `Difference`, `Exclusion`
 
 Color Dodge with tint creates a brightening bloom effect.
+
+`Modifier.backdropBlur` and `Modifier.contentBlur` take the same modes as `tintBlendMode`, on Android 10 and later and on
+iOS.
 
 ### Tint Order
 

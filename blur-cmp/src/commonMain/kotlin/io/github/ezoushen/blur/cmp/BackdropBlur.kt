@@ -82,6 +82,7 @@ fun Modifier.backdropBlurSource(state: BackdropBlurState): Modifier = this then 
  * @param gradient How the strength changes across the element; null blurs all of it equally.
  * @param background Drawn under the blurred picture, for a source that is itself see-through.
  * @param tint Drawn over it, fading where the blur does.
+ * @param tintBlendMode How [tint] combines with the blurred picture and [background] under it.
  *
  * Where [isLayerBlurSupported] is false it draws none of these, only the content.
  */
@@ -91,7 +92,8 @@ fun Modifier.backdropBlur(
     gradient: BlurGradientType? = null,
     background: Color = Color.Unspecified,
     tint: Color = Color.Unspecified,
-): Modifier = this then BackdropBlurElement(state, radius, gradient, background, tint)
+    tintBlendMode: BlurBlendMode = BlurBlendMode.Normal,
+): Modifier = this then BackdropBlurElement(state, radius, gradient, background, tint, tintBlendMode)
 
 private data class BackdropBlurSourceElement(val state: BackdropBlurState) :
     ModifierNodeElement<BackdropBlurSourceNode>() {
@@ -148,8 +150,9 @@ private data class BackdropBlurElement(
     val gradient: BlurGradientType?,
     val background: Color,
     val tint: Color,
+    val tintBlendMode: BlurBlendMode,
 ) : ModifierNodeElement<BackdropBlurNode>() {
-    override fun create() = BackdropBlurNode(state, radius, gradient, background, tint)
+    override fun create() = BackdropBlurNode(state, radius, gradient, background, tint, tintBlendMode)
 
     override fun update(node: BackdropBlurNode) {
         node.moveTo(state)
@@ -157,6 +160,7 @@ private data class BackdropBlurElement(
         node.gradient = gradient
         node.background = background
         node.tint = tint
+        node.tintBlendMode = tintBlendMode
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -165,6 +169,7 @@ private data class BackdropBlurElement(
         properties["gradient"] = gradient
         properties["background"] = background
         properties["tint"] = tint
+        properties["tintBlendMode"] = tintBlendMode
     }
 }
 
@@ -174,6 +179,7 @@ internal class BackdropBlurNode(
     var gradient: BlurGradientType?,
     var background: Color,
     var tint: Color,
+    var tintBlendMode: BlurBlendMode,
 ) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
     private var here: LayoutCoordinates? = null
     private var sourceOffset by mutableStateOf(Offset.Zero)
@@ -211,7 +217,7 @@ internal class BackdropBlurNode(
         val picture = state.source?.picture
         if (picture != null && !hasNoArea) {
             val painter = painter ?: BackdropBlurPainter(requireGraphicsContext()).also { painter = it }
-            painter.draw(this, blurSigma(radius.toPx()), gradient, background, tint) {
+            painter.draw(this, blurSigma(radius.toPx()), gradient, background, tint, tintBlendMode.toComposeBlendMode()) {
                 translate(sourceOffset.x, sourceOffset.y) { drawLayer(picture) }
             }
         }
@@ -242,6 +248,7 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         gradient: BlurGradientType?,
         background: Color,
         tint: Color,
+        tintBlendMode: BlendMode = BlendMode.SrcOver,
         source: DrawScope.() -> Unit,
     ) = with(scope) {
         clipRect {
@@ -249,9 +256,12 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
             drawBlurred(sigma, gradient, source)
             if (tint.isSpecified) {
                 if (gradient == null) {
-                    drawRect(tint)
+                    drawRect(tint, blendMode = tintBlendMode)
                 } else {
-                    drawRect(tintBrush.get(Triple(size, gradient, tint)) { gradient.brush(size) { tint.copy(alpha = tint.alpha * it) } })
+                    drawRect(
+                        tintBrush.get(Triple(size, gradient, tint)) { gradient.brush(size) { tint.copy(alpha = tint.alpha * it) } },
+                        blendMode = tintBlendMode,
+                    )
                 }
             }
         }

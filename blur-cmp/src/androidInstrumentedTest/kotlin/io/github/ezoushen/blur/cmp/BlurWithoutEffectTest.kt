@@ -70,7 +70,7 @@ class BlurWithoutEffectTest {
     fun anEvenBlurComesCloseToAGaussian() {
         val painter = BackdropBlurPainter(graphicsContext)
         for (sigma in listOf(2f, 3.9f, 4.25f, 8f, 27f, 69f)) {
-            val picture = frame { painter.draw(this, sigma, null, Color.Unspecified, Color.Unspecified, halves) }
+            val picture = frame { painter.draw(this, sigma, null, Color.Unspecified, Color.Unspecified, source = halves) }
             for (x in 0 until WIDTH step 7) {
                 val expected = 255 * (1 - normal((x + 0.5f - WIDTH / 2) / sigma))
                 assertNear(expected, red(picture, x), 14f, "sigma $sigma at $x")
@@ -109,13 +109,13 @@ class BlurWithoutEffectTest {
         val content = ContentBlurPainter(graphicsContext)
         val flat: DrawScope.() -> Unit = { drawRect(FLAT, size = SIZE) }
         for (sigma in listOf(5f, 27f, 69f)) {
-            assertFlat("even $sigma", 4f) { painter.draw(this, sigma, null, Color.Unspecified, Color.Unspecified, flat) }
+            assertFlat("even $sigma", 4f) { painter.draw(this, sigma, null, Color.Unspecified, Color.Unspecified, source = flat) }
             // In its first rows, the shares of a strong gradient add up to a little less than one.
-            assertFlat("gradient $sigma", 7f) { painter.draw(this, sigma, FADE, Color.Unspecified, Color.Unspecified, flat) }
+            assertFlat("gradient $sigma", 7f) { painter.draw(this, sigma, FADE, Color.Unspecified, Color.Unspecified, source = flat) }
         }
         for (progress in listOf(0.1f, 0.5f, 1f)) {
             val step = requireNotNull(contentBlurStep(progress, 69f))
-            assertFlat("content $progress", 4f) { content.draw(this, blurSigma(69f), step, clip = true, flat) }
+            assertFlat("content $progress", 4f) { content.draw(this, blurSigma(69f), step, clip = true, picture = flat) }
         }
     }
 
@@ -144,7 +144,7 @@ class BlurWithoutEffectTest {
     @Test
     fun aGradientEndsSharp() {
         val painter = BackdropBlurPainter(graphicsContext)
-        val picture = frame { painter.draw(this, 69f, FADE, Color.Unspecified, Color.Unspecified, halves) }
+        val picture = frame { painter.draw(this, 69f, FADE, Color.Unspecified, Color.Unspecified, source = halves) }
         val widths = listOf(2, HEIGHT / 3, HEIGHT * 2 / 3, HEIGHT - 1).map { y ->
             (0 until WIDTH).count { red(picture, it, y) in 13f..242f }
         }
@@ -174,7 +174,7 @@ class BlurWithoutEffectTest {
         }
         for (sigma in listOf(24f, 48f)) {
             val (before, after) = listOf(sigma - 0.1f, sigma + 0.1f).map {
-                frame { painter.draw(this, 69f, ContentBlurStep(it, 0.25f, 1f), clip = true, stripes) }
+                frame { painter.draw(this, 69f, ContentBlurStep(it, 0.25f, 1f), clip = true, picture = stripes) }
             }
             // Along the edges a copy repeats its outermost pixel, which covers more of the picture the smaller the copy is.
             for (x in 96 until WIDTH - 96) assertNear(red(before, x), red(after, x), 10f, "sigma $sigma at $x")
