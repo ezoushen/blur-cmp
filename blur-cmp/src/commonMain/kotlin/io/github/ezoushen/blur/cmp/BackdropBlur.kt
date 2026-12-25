@@ -222,6 +222,8 @@ internal class BackdropBlurNode(
 internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext) {
     private val layers = mutableListOf<GraphicsLayer>()
     private val copies = mutableListOf<GraphicsLayer>()
+    private val masks = LastValue<List<Brush>>()
+    private val tintBrush = LastValue<Brush>()
 
     fun release() {
         (layers + copies).forEach(graphicsContext::releaseGraphicsLayer)
@@ -241,7 +243,11 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
             if (background.isSpecified) drawRect(background)
             drawBlurred(sigma, gradient, source)
             if (tint.isSpecified) {
-                if (gradient == null) drawRect(tint) else drawRect(gradient.brush(size) { tint.copy(alpha = tint.alpha * it) })
+                if (gradient == null) {
+                    drawRect(tint)
+                } else {
+                    drawRect(tintBrush.get(Triple(size, gradient, tint)) { gradient.brush(size) { tint.copy(alpha = tint.alpha * it) } })
+                }
             }
         }
     }
@@ -262,6 +268,11 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         sum.clip = false
         sum.compositingStrategy = CompositingStrategy.Offscreen
         val strongest = levels.first().sigma
+        val masks = masks.get(Triple(area, sigma, fade)) {
+            levels.mapIndexed { i, level ->
+                fade.brush(area.scaledBy(level.scale).toSize()) { Color.Black.copy(alpha = levels.shareOf(i, it * strongest)) }
+            }
+        }
         if (blursReducedCopies) recordCopies(area, levels.first().scale, source)
         levels.forEachIndexed { i, level ->
             val share = layer(2 * i + 1)
@@ -278,7 +289,7 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
                 }
                 // Past the edges: a scaled mask can end within the last pixel, which it would then fade only in part.
                 drawRect(
-                    fade.brush(size) { Color.Black.copy(alpha = levels.shareOf(i, it * strongest)) },
+                    masks[i],
                     topLeft = Offset(-1f, -1f),
                     size = Size(size.width + 2, size.height + 2),
                     blendMode = BlendMode.DstIn,
@@ -319,6 +330,18 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         while (layers.size <= index) layers += graphicsContext.createGraphicsLayer()
         return layers[index]
     }
+}
+
+/** Keeps the last value made, for as long as it is asked for with what it was made from. */
+internal class LastValue<T : Any> {
+    private var from: Any? = null
+    private var value: T? = null
+
+    fun get(from: Any, make: () -> T): T =
+        value?.takeIf { this.from == from } ?: make().also {
+            this.from = from
+            value = it
+        }
 }
 
 /** A blur of [sigma] pixels, run on a copy at [scale]. Sigma 0 is the sharp picture. */

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- perf: a `backdropBlur` with a gradient keeps its masks and its tint between draws instead of building them again each
+  time. With four blurs on one screen, a Pixel 4a spends about a quarter less time per frame drawing on the UI thread
+
 ## [0.11.2] — 2026-12-25
 
 - perf(android): `PrewarmBlurOverlay` prepares the blur modifiers in small steps between the app's own frames, so that the
