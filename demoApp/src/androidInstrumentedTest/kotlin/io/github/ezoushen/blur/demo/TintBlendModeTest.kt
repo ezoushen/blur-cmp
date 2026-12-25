@@ -43,6 +43,7 @@ class TintBlendModeTest {
     @Test fun evenOverlayHostBlendsAPreBlurTintInEveryMode() = showsEveryMode(TintOrder.PRE_BLUR, ::overlayHost)
     @Test fun gradientOverlayHostBlendsAPreBlurTintInEveryMode() = showsEveryMode(TintOrder.PRE_BLUR, ::gradientOverlayHost)
     @Test fun blurViewBlendsAPreBlurTintInEveryMode() = showsEveryMode(TintOrder.PRE_BLUR, ::blurView)
+    @Test fun kawaseBlurViewBlendsAPreBlurTintInEveryMode() = showsEveryMode(TintOrder.PRE_BLUR, ::kawaseBlurView)
     @Test fun variableBlurViewBlendsAPreBlurTintInEveryMode() = showsEveryMode(TintOrder.PRE_BLUR, ::variableBlurView)
 
     @Test fun evenOverlayBlendsAPostBlurTintInEveryMode() = showsEveryMode(TintOrder.POST_BLUR, ::overlay)
@@ -50,6 +51,7 @@ class TintBlendModeTest {
     @Test fun evenOverlayHostBlendsAPostBlurTintInEveryMode() = showsEveryMode(TintOrder.POST_BLUR, ::overlayHost)
     @Test fun gradientOverlayHostBlendsAPostBlurTintInEveryMode() = showsEveryMode(TintOrder.POST_BLUR, ::gradientOverlayHost)
     @Test fun blurViewBlendsAPostBlurTintInEveryMode() = showsEveryMode(TintOrder.POST_BLUR, ::blurView)
+    @Test fun kawaseBlurViewBlendsAPostBlurTintInEveryMode() = showsEveryMode(TintOrder.POST_BLUR, ::kawaseBlurView)
     @Test fun variableBlurViewBlendsAPostBlurTintInEveryMode() = showsEveryMode(TintOrder.POST_BLUR, ::variableBlurView)
 
     @Test fun evenOverlayShowsTheLatestPreBlurTint() = showsTheLatestTint(::overlay)
@@ -57,6 +59,7 @@ class TintBlendModeTest {
     @Test fun evenOverlayHostShowsTheLatestPreBlurTint() = showsTheLatestTint(::overlayHost)
     @Test fun gradientOverlayHostShowsTheLatestPreBlurTint() = showsTheLatestTint(::gradientOverlayHost)
     @Test fun blurViewShowsTheLatestPreBlurTint() = showsTheLatestTint(::blurView)
+    @Test fun kawaseBlurViewShowsTheLatestPreBlurTint() = showsTheLatestTint(::kawaseBlurView)
     @Test fun variableBlurViewShowsTheLatestPreBlurTint() = showsTheLatestTint(::variableBlurView)
 
     /** Every mode in turn on one static blur, so each change must reach the screen without an update request. */
@@ -126,8 +129,12 @@ class TintBlendModeTest {
         }
     }
 
-    private fun blurView(activity: MainActivity, order: TintOrder): Tinted {
-        val view = BlurView.kawase(activity).apply { setIsLive(false) }
+    /** Blurs with a RenderNode on Android 12+, and as [kawaseBlurView] does before that. */
+    private fun blurView(activity: MainActivity, order: TintOrder) = blurView(activity, order, BlurView(activity))
+    private fun kawaseBlurView(activity: MainActivity, order: TintOrder) = blurView(activity, order, BlurView.kawase(activity))
+
+    private fun blurView(activity: MainActivity, order: TintOrder, view: BlurView): Tinted {
+        view.setIsLive(false)
         return showOnPicture(activity, view) { color, mode ->
             view.setBlurConfig(config(order, color, mode))
         }

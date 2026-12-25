@@ -239,15 +239,13 @@ class RenderNodeBlurController {
         )
 
         val tintColor = config.tintColor
-        val blendOrdinal = config.tintBlendModeOrdinal
 
         if (tintColor != null &&
-            config.tintOrder == io.github.ezoushen.blur.cmp.TintOrder.PRE_BLUR &&
-            blendOrdinal != null
+            config.tintOrder == io.github.ezoushen.blur.cmp.TintOrder.PRE_BLUR
         ) {
             // Pre-blur tint: chain tint color filter before blur in the RenderEffect.
             // result = blur(tint(source))
-            val blendMode = BLEND_MODE_VALUES[blendOrdinal]
+            val blendMode = config.tintBlendModeOrdinal?.let(BLEND_MODE_VALUES::get) ?: AndroidBlendMode.SRC_OVER
             val tintEffect = RenderEffect.createColorFilterEffect(
                 BlendModeColorFilter(tintColor, blendMode)
             )
