@@ -63,6 +63,14 @@ class LayerBlurTest {
     }
 
     @Test
+    fun aValueIsMadeAgainOnlyFromSomethingElse() {
+        val last = LastValue<String>()
+        var made = 0
+        val results = listOf("a", "a", "b", "a").map { from -> last.get(from) { "$from${made++}" } }
+        assertEquals(listOf("a0", "a0", "b1", "a2"), results)
+    }
+
+    @Test
     fun gradientStopsAreInterpolated() {
         val gradient = BlurGradientType.Linear(
             stops = listOf(BlurGradientType.Stop(0.5f, 0.8f), BlurGradientType.Stop(1f, 0f)),
