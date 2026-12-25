@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.requireGraphicsContext
@@ -54,20 +55,36 @@ private data class ContentBlurElement(
 
 private class ContentBlurNode(var radius: Dp, var clip: Boolean, var progress: () -> Float) :
     Modifier.Node(),
-    DrawModifierNode {
+    DrawModifierNode,
+    CompositionLocalConsumerModifierNode {
     private var painter: ContentBlurPainter? = null
+    private var platformSession: PlatformContentBlurSession? = null
 
     override fun ContentDrawScope.draw() {
-        val step = contentBlurStep(progress(), radius.toPx())
-        if (step == null || hasNoArea || !isLayerBlurSupported) return drawContent()
+        val progressValue = progress().coerceIn(0f, 1f)
+        val radiusPx = radius.toPx()
+        if (progressValue <= 0f || radiusPx <= 0f || hasNoArea || !isLayerBlurSupported) return drawContent()
+        if (!usesNativeLayerBlur) {
+            val session = platformSession
+                ?: createPlatformContentBlurSession(this@ContentBlurNode, this@ContentBlurNode)
+                    ?.also { platformSession = it }
+            if (session != null) {
+                session.draw(this, blurSigma(radiusPx), blurSigma(radiusPx * progressValue), clip)
+                return
+            }
+            return drawContent()
+        }
+        val step = contentBlurStep(progressValue, radiusPx) ?: return drawContent()
         val painter = painter ?: ContentBlurPainter(requireGraphicsContext()).also { painter = it }
         val content: DrawScope.() -> Unit = { this@draw.drawContent() }
-        painter.draw(this, blurSigma(radius.toPx()), step, clip, content)
+        painter.draw(this, blurSigma(radiusPx), step, clip, content)
     }
 
     override fun onDetach() {
         painter?.release()
         painter = null
+        platformSession?.release()
+        platformSession = null
     }
 }
 

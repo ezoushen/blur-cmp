@@ -2,6 +2,7 @@ package io.github.ezoushen.blur.demo
 
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -37,7 +39,7 @@ import org.junit.runner.RunWith
 
 /** The layer blurs run on reduced copies here, unlike on iOS, so their pixels are checked on a device too. */
 @RunWith(AndroidJUnit4::class)
-@SdkSuppress(minSdkVersion = 31)
+@SdkSuppress(minSdkVersion = 29)
 class LayerBlurDrawingTest {
     @Test
     fun aFlatPictureLooksTheSameAlongAProgressiveBlur() {
@@ -157,12 +159,14 @@ class LayerBlurDrawingTest {
     private fun screenshotOf(then: (() -> Unit)? = null, content: @androidx.compose.runtime.Composable () -> Unit): Bitmap =
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                activity.window.setDecorFitsSystemWindows(false)
+                activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                WindowCompat.setDecorFitsSystemWindows(activity.window, false)
                 activity.setContent {
                     val top = with(LocalDensity.current) { TOP_PX.toDp() }
                     Box(Modifier.fillMaxSize().padding(top = top)) { content() }
                 }
             }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             Thread.sleep(800)
             then?.let { change ->
                 scenario.onActivity { change() }

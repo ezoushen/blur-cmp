@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -64,6 +65,8 @@ class BackdropBlurState internal constructor() {
     }
 
     internal fun onSourceMoved() = effects.forEach(BackdropBlurNode::onSourceMoved)
+
+    internal fun onSourceDrawn() = effects.forEach(BackdropBlurNode::onSourceDrawn)
 
     internal fun add(effect: BackdropBlurNode) { effects += effect }
     internal fun remove(effect: BackdropBlurNode) { effects -= effect }
@@ -127,6 +130,9 @@ internal class BackdropBlurSourceNode(private var state: BackdropBlurState) :
         }
         layer.record { this@draw.drawContent() }
         drawLayer(layer)
+        if (!usesNativeLayerBlur) {
+            Snapshot.withoutReadObservation(state::onSourceDrawn)
+        }
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -174,10 +180,11 @@ internal class BackdropBlurNode(
     var gradient: BlurGradientType?,
     var background: Color,
     var tint: Color,
-) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
+) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode, CompositionLocalConsumerModifierNode {
     private var here: LayoutCoordinates? = null
     private var sourceOffset by mutableStateOf(Offset.Zero)
     private var painter: BackdropBlurPainter? = null
+    private var platformSession: PlatformBackdropBlurSession? = null
 
     override fun onAttach() = state.add(this)
 
@@ -185,6 +192,8 @@ internal class BackdropBlurNode(
         state.remove(this)
         painter?.release()
         painter = null
+        platformSession?.release()
+        platformSession = null
     }
 
     fun moveTo(newState: BackdropBlurState) {
@@ -205,13 +214,30 @@ internal class BackdropBlurNode(
         val from = state.source?.coordinates?.takeIf { it.isAttached } ?: return
         val to = here?.takeIf { it.isAttached } ?: return
         sourceOffset = to.localPositionOf(from, Offset.Zero)
+        platformSession?.onSourceChanged()
+    }
+
+    fun onSourceDrawn() {
+        platformSession?.onSourceChanged()
     }
 
     override fun ContentDrawScope.draw() {
         val picture = state.source?.picture
-        if (picture != null && !hasNoArea) {
+        if (picture != null && !hasNoArea && isLayerBlurSupported) {
+            val sigma = blurSigma(radius.toPx())
+            if (!usesNativeLayerBlur) {
+                val session = platformSession
+                    ?: createPlatformBackdropBlurSession(this@BackdropBlurNode, this@BackdropBlurNode) {
+                        state.source?.picture
+                    }?.also { platformSession = it }
+                if (session != null) {
+                    session.draw(this, picture, sourceOffset, sigma, gradient, background, tint)
+                    drawContent()
+                    return
+                }
+            }
             val painter = painter ?: BackdropBlurPainter(requireGraphicsContext()).also { painter = it }
-            painter.draw(this, blurSigma(radius.toPx()), gradient, background, tint) {
+            painter.draw(this, sigma, gradient, background, tint) {
                 translate(sourceOffset.x, sourceOffset.y) { drawLayer(picture) }
             }
         }
