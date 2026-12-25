@@ -51,6 +51,7 @@ class RenderNodeBlurController {
     private var isCurrentlyCapturing = false
 
     private val captureNode = RenderNode("BlurCapture")
+    private val tintedNode = RenderNode("BlurTinted")
     private val excludedViews = mutableListOf<View>()
 
     // HardwareRenderer pipeline to rasterize the blurred captureNode
@@ -154,13 +155,16 @@ class RenderNodeBlurController {
 
             // Record source view into captureNode using RecordingCanvas.
             // This records display list references (pointers), not pixels.
-            captureNode.setPosition(0, 0, view.width, view.height)
-            val canvas = captureNode.beginRecording(view.width, view.height)
-            try {
+            val tint = preBlurTint()
+            (if (tint == null) captureNode else tintedNode).record(view) { canvas ->
                 canvas.translate(-offsetX, -offsetY)
                 source.draw(canvas)
-            } finally {
-                captureNode.endRecording()
+            }
+            if (tint != null) {
+                // The filter of a layer ends at its edges. Chained to the blur it would tint the empty outside too,
+                // and the blur draws that in.
+                tintedNode.setUseCompositingLayer(true, Paint().apply { colorFilter = tint })
+                captureNode.record(view) { canvas -> canvas.drawRenderNode(tintedNode) }
             }
         } finally {
             for (hidden in hiddenViews) {
@@ -172,7 +176,7 @@ class RenderNodeBlurController {
             isCurrentlyCapturing = false
         }
 
-        // Apply blur + tint as RenderEffect
+        // Apply blur as RenderEffect
         applyRenderEffect()
 
         // API 31 bug: RenderNode doesn't refresh on property-only changes.
@@ -234,29 +238,25 @@ class RenderNodeBlurController {
         // radius values from BlurOverlayConfig.
         val effectiveRadius = radius * config.downsampleFactor
 
-        val blurEffect = RenderEffect.createBlurEffect(
-            effectiveRadius, effectiveRadius, Shader.TileMode.CLAMP
+        captureNode.setRenderEffect(
+            RenderEffect.createBlurEffect(effectiveRadius, effectiveRadius, Shader.TileMode.CLAMP)
         )
+    }
 
+    private fun preBlurTint(): BlendModeColorFilter? {
         val tintColor = config.tintColor
+        if (tintColor == null || config.tintOrder != io.github.ezoushen.blur.cmp.TintOrder.PRE_BLUR) return null
+        val blendMode = config.tintBlendModeOrdinal?.let(BLEND_MODE_VALUES::get) ?: AndroidBlendMode.SRC_OVER
+        return BlendModeColorFilter(tintColor, blendMode)
+    }
 
-        if (tintColor != null &&
-            config.tintOrder == io.github.ezoushen.blur.cmp.TintOrder.PRE_BLUR
-        ) {
-            // Pre-blur tint: chain tint color filter before blur in the RenderEffect.
-            // result = blur(tint(source))
-            val blendMode = config.tintBlendModeOrdinal?.let(BLEND_MODE_VALUES::get) ?: AndroidBlendMode.SRC_OVER
-            val tintEffect = RenderEffect.createColorFilterEffect(
-                BlendModeColorFilter(tintColor, blendMode)
-            )
-            captureNode.setRenderEffect(
-                RenderEffect.createChainEffect(blurEffect, tintEffect)
-            )
-        } else {
-            // Post-blur tint (default) or no tint: blur-only RenderEffect.
-            // Tint is drawn in draw() via drawTint() so it composites correctly
-            // on top of the blurred output bitmap.
-            captureNode.setRenderEffect(blurEffect)
+    private inline fun RenderNode.record(view: View, draw: (Canvas) -> Unit) {
+        setPosition(0, 0, view.width, view.height)
+        val canvas = beginRecording(view.width, view.height)
+        try {
+            draw(canvas)
+        } finally {
+            endRecording()
         }
     }
 
@@ -288,6 +288,7 @@ class RenderNodeBlurController {
     fun release() {
         releaseRendererResources()
         captureNode.discardDisplayList()
+        tintedNode.discardDisplayList()
         outputBitmap?.recycle()
         outputBitmap = null
         blurView = null

@@ -29,18 +29,23 @@ internal val BLENDED = mapOf(
     BlurBlendMode.Exclusion to Color(173, 117, 120),
 )
 
-/** Waits for the middle column of the screen to be [expected] at three heights, as some blurs arrive a few frames late. */
+/**
+ * Waits for the screen to be [expected] in its middle and at its left and right edge, as some blurs arrive a few frames
+ * late. At an edge, a blur can draw in what lies outside the picture.
+ */
 internal fun assertScreenShows(expected: Color, message: String) {
     val end = System.currentTimeMillis() + 2_000
-    var shown = middleColumn()
-    while (shown.any { !it.isNear(expected) } && System.currentTimeMillis() < end) shown = middleColumn()
+    var shown = samples()
+    while (shown.any { !it.isNear(expected) } && System.currentTimeMillis() < end) shown = samples()
     assertTrue(shown.all { it.isNear(expected) }, "$message: expected ${expected.describe()}, got ${shown.map { it.describe() }}")
 }
 
-private fun middleColumn(): List<Color> {
+private fun samples(): List<Color> {
     val screen = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
         .copy(Bitmap.Config.ARGB_8888, false)
-    return listOf(0.3f, 0.5f, 0.8f).map { Color(screen.getPixel(screen.width / 2, (screen.height * it).toInt())) }
+    return listOf(1, screen.width / 2, screen.width - 2).flatMap { x ->
+        listOf(0.3f, 0.5f, 0.8f).map { Color(screen.getPixel(x, (screen.height * it).toInt())) }
+    }
 }
 
 private fun Color.isNear(other: Color) =

@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
@@ -579,15 +580,13 @@ private fun VariableBlurView.setBackdropCapture(
  * API 31+ blur overlay using RenderEffect on graphicsLayer.
  *
  * Eliminates all CPU-GPU roundtrips: no software capture, no OpenGL, no readback.
- * The background composable is rendered inside a graphicsLayer with a chained
+ * The background composable is rendered inside a graphicsLayer with a
  * RenderEffect that preserves the Kawase pipeline order:
  *
- *   capture (graphicsLayer content) → tint (ColorFilter) → blur (BlurEffect) → render
- *
  * - POST_BLUR tint: applied AFTER blur via createChainEffect(tint, blur)
- * - PRE_BLUR tint: applied BEFORE blur via createChainEffect(blur, tint)
- *   so the tint interacts with the actual background pixels before they
- *   are blurred.
+ * - PRE_BLUR tint: the color filter of a layer inside, so it is part of what is
+ *   blurred. Chained to the blur it would tint the empty outside too, which the
+ *   blur draws in at the edges.
  * - No tint: blur only.
  *
  * background() is invoked here AND as an unblurred sibling at the Box root.
@@ -612,6 +611,9 @@ private fun RenderEffectBlurOverlay(
             null
         }
     }
+    val preBlurTint = config.tintColor
+        ?.takeIf { blurRenderEffect != null && config.tintOrder == TintOrder.PRE_BLUR }
+        ?.let { ColorFilter.tint(it, config.tintBlendMode.toComposeBlendMode()) }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -619,24 +621,22 @@ private fun RenderEffectBlurOverlay(
                 renderEffect = blurRenderEffect
                 alpha = state.alpha
             }
+            .then(if (preBlurTint == null) Modifier else Modifier.graphicsLayer { colorFilter = preBlurTint })
     ) {
         background()
     }
 }
 
 /**
- * Builds a chained RenderEffect based on tintOrder:
- *
- * - No tint: blur only
  * - POST_BLUR: blur first, then tint on top → result = tint(blur(source))
- * - PRE_BLUR: tint first, then blur → result = blur(tint(source))
+ * - No tint, or PRE_BLUR, whose tint is in the source already: blur only
  */
 @RequiresApi(Build.VERSION_CODES.S)
 private fun buildBlurRenderEffect(radius: Float, config: BlurOverlayConfig): RenderEffect? {
     val blurEffect = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
 
     val hasTint = config.tintColorValue != 0L
-    if (!hasTint) return blurEffect
+    if (!hasTint || config.tintOrder == TintOrder.PRE_BLUR) return blurEffect
 
     val tintArgb = config.tintColorValue.toInt()
     val blendMode = AndroidBlendModeMapper.toAndroidBlendMode(config.tintBlendMode)
@@ -646,15 +646,7 @@ private fun buildBlurRenderEffect(radius: Float, config: BlurOverlayConfig): Ren
         BlendModeColorFilter(tintArgb, blendMode)
     )
 
-    return if (config.tintOrder == TintOrder.PRE_BLUR) {
-        // Pre-blur: tint first → then blur
-        // result = blur(tint(source))
-        RenderEffect.createChainEffect(blurEffect, tintEffect)
-    } else {
-        // Post-blur (default): blur first → tint on top
-        // result = tint(blur(source))
-        RenderEffect.createChainEffect(tintEffect, blurEffect)
-    }
+    return RenderEffect.createChainEffect(tintEffect, blurEffect)
 }
 
 @Composable
