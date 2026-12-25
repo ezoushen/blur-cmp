@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalGraphicsContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.rememberTextMeasurer
 import kotlinx.coroutines.delay
 
@@ -12,6 +13,7 @@ import kotlinx.coroutines.delay
 actual fun PrewarmBlurOverlay() {
     val context = LocalContext.current
     val graphicsContext = LocalGraphicsContext.current
+    val view = LocalView.current
     val textMeasurer = rememberTextMeasurer()
     LaunchedEffect(Unit) {
         BlurOverlayPrewarm.prewarm(context)
@@ -19,7 +21,7 @@ actual fun PrewarmBlurOverlay() {
         delay(LAUNCH_MS)
         if (blursRehearsed) return@LaunchedEffect
         blursRehearsed = true
-        rehearseLayerBlurs(graphicsContext, textMeasurer.measure("Aa"))
+        rehearseLayerBlurs(view, graphicsContext, textMeasurer.measure("Aa"))
     }
 }
 

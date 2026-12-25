@@ -21,6 +21,18 @@ internal class LayerBlurRehearsal(private val graphicsContext: GraphicsContext, 
     private val contentPainters = mutableListOf<ContentBlurPainter>()
     private val backdropPainters = mutableListOf<BackdropBlurPainter>()
 
+    private val image = ImageBitmap(8, 8)
+
+    /** What screens are made of: iOS needs other programs to draw each of these into a blurred layer than to the screen. */
+    private val shapes: List<DrawScope.() -> Unit> = listOf(
+        { drawRect(Brush.verticalGradient(listOf(Color.Red, Color.Blue))) },
+        { drawCircle(Color.White, radius = size.width / 4) },
+        { drawRoundRect(Color.Black, size = size / 3f, cornerRadius = CornerRadius(8f)) },
+        { drawImage(image, dstSize = IntSize(40, 40)) },
+        { drawText(text) },
+    )
+    private val picture: DrawScope.() -> Unit = { shapes.forEach { it() } }
+
     /** To be drawn on an area of [SIZE], those needed most first. */
     val scenes: List<DrawScope.() -> Unit> = listOf(
         content(progress = 1f, clip = true),
@@ -32,13 +44,16 @@ internal class LayerBlurRehearsal(private val graphicsContext: GraphicsContext, 
         listOf(content(progress, clip = true), content(progress, clip = false))
     }
 
+    /** The first of [scenes], one shape of its picture at a time. */
+    fun shapeByShape(): List<DrawScope.() -> Unit> = shapes.map { content(progress = 1f, clip = true, it) }
+
     fun release() {
         contentPainters.forEach(ContentBlurPainter::release)
         backdropPainters.forEach(BackdropBlurPainter::release)
     }
 
     // On iOS a recording keeps a layer, not what was in it at the time, so every scene has layers of its own.
-    private fun content(progress: Float, clip: Boolean): DrawScope.() -> Unit {
+    private fun content(progress: Float, clip: Boolean, picture: DrawScope.() -> Unit = this.picture): DrawScope.() -> Unit {
         val painter = ContentBlurPainter(graphicsContext).also(contentPainters::add)
         return { contentBlurStep(progress, RADIUS)?.let { painter.draw(this, HEAVIEST, it, clip, picture) } }
     }
@@ -47,16 +62,6 @@ internal class LayerBlurRehearsal(private val graphicsContext: GraphicsContext, 
         val painter = BackdropBlurPainter(graphicsContext).also(backdropPainters::add)
         return { painter.draw(this, HEAVIEST, gradient, background = GLASS, tint = GLASS, picture) }
     }
-
-    /** What screens are made of: iOS needs other programs to draw each of these into a blurred layer than to the screen. */
-    private val picture: DrawScope.() -> Unit = {
-        drawRect(Brush.verticalGradient(listOf(Color.Red, Color.Blue)))
-        drawCircle(Color.White, radius = size.width / 4)
-        drawRoundRect(Color.Black, size = size / 3f, cornerRadius = CornerRadius(8f))
-        drawImage(image, dstSize = IntSize(40, 40))
-        drawText(text)
-    }
-    private val image = ImageBitmap(8, 8)
 
     companion object {
         /** No power of two: those fill their textures, and other sizes need programs of their own. */

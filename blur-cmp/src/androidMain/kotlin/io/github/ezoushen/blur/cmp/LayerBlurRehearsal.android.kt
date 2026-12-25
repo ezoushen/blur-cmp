@@ -6,26 +6,38 @@ import android.graphics.RenderNode
 import android.hardware.HardwareBuffer
 import android.media.ImageReader
 import android.os.Build
-import android.os.Looper
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.annotation.RequiresApi
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsContext
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.toIntSize
 import androidx.compose.ui.unit.toSize
 import io.github.ezoushen.blur.util.traced
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /**
  * Draws the [LayerBlurRehearsal] into a buffer nobody sees. All windows share one render thread, so each scene waits
- * for a moment without other work.
+ * for a pause in which it holds up no frame.
  */
 @RequiresApi(Build.VERSION_CODES.S)
-internal suspend fun rehearseLayerBlurs(graphicsContext: GraphicsContext, text: TextLayoutResult) {
+internal suspend fun rehearseLayerBlurs(view: View, graphicsContext: GraphicsContext, text: TextLayoutResult) {
     val (width, height) = LayerBlurRehearsal.SIZE
     val usage = HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE
     val target = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2, usage)
@@ -35,10 +47,11 @@ internal suspend fun rehearseLayerBlurs(graphicsContext: GraphicsContext, text: 
         setSurface(target.surface)
     }
     val rehearsal = LayerBlurRehearsal(graphicsContext, text)
+    val parts = LayerBlurParts(graphicsContext, rehearsal.shapeByShape())
     try {
-        for (scene in rehearsal.scenes) {
-            // Endless animations can leave no idle moment at all.
-            withTimeoutOrNull(LONGEST_WAIT_MS) { awaitIdle() }
+        for (scene in parts.scenes + rehearsal.scenes) {
+            // An endless animation can leave no such moment at all.
+            withTimeoutOrNull(LONGEST_WAIT_MS) { view.awaitPause() }
             // Without a free buffer the render thread would wait, and every window with it.
             target.acquireLatestImage()?.close()
             traced("blur.rehearse") {
@@ -53,11 +66,12 @@ internal suspend fun rehearseLayerBlurs(graphicsContext: GraphicsContext, text: 
     } finally {
         renderer.destroy()
         target.close()
+        parts.release()
         rehearsal.release()
     }
 }
 
-private const val LONGEST_WAIT_MS = 500L
+private const val LONGEST_WAIT_MS = 1_000L
 
 @RequiresApi(Build.VERSION_CODES.S)
 private suspend fun HardwareRenderer.awaitDraw() = suspendCancellableCoroutine { continuation ->
@@ -66,12 +80,84 @@ private suspend fun HardwareRenderer.awaitDraw() = suspendCancellableCoroutine {
         .syncAndDraw()
 }
 
-private suspend fun awaitIdle() = suspendCancellableCoroutine { continuation ->
-    val queue = Looper.myQueue()
-    val handler = android.os.MessageQueue.IdleHandler {
-        continuation.resume(Unit)
-        false
+/**
+ * Resumes at the start of a pause between the window's frames that is long enough to compile a program or two: either
+ * nothing moves, or a slow animation has just drawn a frame and took its time for the one before.
+ */
+internal suspend fun View.awaitPause() {
+    val draws = Channel<Long>(Channel.CONFLATED)
+    val listener = ViewTreeObserver.OnDrawListener { draws.trySend(SystemClock.uptimeMillis()) }
+    viewTreeObserver.addOnDrawListener(listener)
+    try {
+        var last = SystemClock.uptimeMillis()
+        while (true) {
+            val drawn = withTimeoutOrNull(STILL_MS) { draws.receive() } ?: return
+            if (drawn - last >= PAUSE_MS) return
+            last = drawn
+        }
+    } finally {
+        viewTreeObserver.removeOnDrawListener(listener)
     }
-    queue.addIdleHandler(handler)
-    continuation.invokeOnCancellation { queue.removeIdleHandler(handler) }
+}
+
+/** Without a frame for this long, nothing moves. */
+private const val STILL_MS = 100L
+
+/** About what the largest scene takes to compile on a mid-range phone from 2020. */
+private const val PAUSE_MS = 50L
+
+/**
+ * The steps [LayerBlurRehearsal]'s scenes are made of, simplest first. A scene compiles all its programs in one go, which
+ * takes longer than a pause between two frames. Each of these needs only one to three that those before it did not.
+ */
+private class LayerBlurParts(private val graphicsContext: GraphicsContext, shapeByShape: List<DrawScope.() -> Unit>) {
+    private val layers = mutableListOf<GraphicsLayer>()
+
+    val scenes: List<DrawScope.() -> Unit> = listOf(
+        layer(picture = plain),
+        blurred(LIGHT, 0f, TileMode.Clamp),
+        blurred(0f, LIGHT, TileMode.Clamp),
+        blurred(LIGHT, LIGHT, TileMode.Clamp),
+        blurred(HEAVY, 0f, TileMode.Clamp),
+        blurred(LIGHT, 0f, TileMode.Decal),
+        blurred(0f, LIGHT, TileMode.Decal),
+    ) + shapeByShape + listOf(
+        layer { drawRect(fade()) },
+        layer(blendMode = BlendMode.Plus, picture = plain),
+        layer(scale = 0.5f, picture = layer(scale = 0.5f, picture = plain)),
+        layer(blendMode = BlendMode.Plus, scale = 1f) {
+            plain()
+            drawRect(fade(), blendMode = BlendMode.DstIn)
+        },
+    )
+
+    fun release() = layers.forEach(graphicsContext::releaseGraphicsLayer)
+
+    private fun blurred(radiusX: Float, radiusY: Float, edge: TileMode) = layer(picture = plain).also {
+        layers.last().renderEffect = BlurEffect(radiusX, radiusY, edge)
+        layers.last().clip = edge == TileMode.Clamp
+    }
+
+    private fun layer(
+        blendMode: BlendMode = BlendMode.SrcOver,
+        scale: Float = 0.25f,
+        picture: DrawScope.() -> Unit,
+    ): DrawScope.() -> Unit {
+        val layer = graphicsContext.createGraphicsLayer().also(layers::add)
+        layer.compositingStrategy = CompositingStrategy.Offscreen
+        layer.blendMode = blendMode
+        return {
+            layer.record(size = size.toIntSize().scaledBy(scale)) { picture() }
+            stretched(from = layer.size) { drawLayer(layer) }
+        }
+    }
+
+    private companion object {
+        val plain: DrawScope.() -> Unit = { drawRect(Color.White) }
+        fun DrawScope.fade() = BlurGradientType.verticalTopToBottom().brush(size) { Color.Black.copy(alpha = it) }
+
+        /** Skia shrinks the picture before a heavy blur, which takes another program. */
+        val LIGHT = blurRadius(MIN_BLUR_SIGMA)
+        val HEAVY = 2 * LIGHT
+    }
 }
