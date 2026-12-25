@@ -270,7 +270,7 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         val strongest = levels.first().sigma
         val masks = masks.get(Triple(area, sigma, fade)) {
             levels.mapIndexed { i, level ->
-                fade.brush(area.scaledBy(level.scale).toSize()) { Color.Black.copy(alpha = levels.shareOf(i, it * strongest)) }
+                fade.brush(area.scaledBy(level.fadedAt).toSize()) { Color.Black.copy(alpha = levels.shareOf(i, it * strongest)) }
             }
         }
         if (blursReducedCopies) recordCopies(area, levels.first().scale, source)
@@ -278,12 +278,12 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
             val share = layer(2 * i + 1)
             share.compositingStrategy = CompositingStrategy.Offscreen
             share.blendMode = BlendMode.Plus
-            share.record(size = area.scaledBy(level.scale)) {
+            share.record(size = area.scaledBy(level.fadedAt)) {
                 val picture = if (blursReducedCopies) copyFor(area, level.scale) else source
                 if (level.sigma > 0f) {
                     val blurred = layer(2 * i + 2)
                     blurred.recordBlurred(this, area, level.sigma, level.scale, clip = true, picture)
-                    drawLayer(blurred)
+                    stretched(from = blurred.size) { drawLayer(blurred) }
                 } else {
                     picture()
                 }
@@ -344,19 +344,25 @@ internal class LastValue<T : Any> {
         }
 }
 
-/** A blur of [sigma] pixels, run on a copy at [scale]. Sigma 0 is the sharp picture. */
-internal data class BlurLevel(val sigma: Float, val scale: Float)
+/** A blur of [sigma] pixels, run on a copy at [scale] and cut to its share at [fadedAt]. Sigma 0 is the sharp picture. */
+internal data class BlurLevel(val sigma: Float, val scale: Float, val fadedAt: Float = scale)
 
 /**
  * The blurs a gradient up to [strongest] is made of, strongest first. All of them have the same sigma in the pixels
  * they run on, so they share one shader and cost less the stronger they are.
+ *
+ * With [reduce] the lightest runs at half size instead. It looks the same there, as it leaves no detail that fine, but
+ * at full size it takes as much GPU time as all the rest of the gradient. Its share still ends within a few pixels, so
+ * that one is cut at full size: at half, the shares would no longer add up to one.
  */
-internal fun blurLevels(strongest: Float, progressive: Boolean): List<BlurLevel> {
+internal fun blurLevels(strongest: Float, progressive: Boolean, reduce: Boolean = blursReducedCopies): List<BlurLevel> {
     fun level(sigma: Float) = BlurLevel(sigma, (MIN_BLUR_SIGMA / sigma).coerceAtMost(1f))
     if (!progressive) return listOf(level(strongest))
     val steps = (ln(strongest / MIN_BLUR_SIGMA) / ln(SIGMA_STEP)).roundToInt().coerceAtLeast(if (strongest > MIN_BLUR_SIGMA) 1 else 0)
     val ratio = if (steps == 0) 1f else (strongest / MIN_BLUR_SIGMA).pow(1f / steps)
-    return List(steps + 1) { level(strongest / ratio.pow(it)) } + BlurLevel(0f, 1f)
+    val blurs = List(steps + 1) { level(strongest / ratio.pow(it)) }
+    val lightest = blurs.last().run { if (reduce && strongest >= MIN_BLUR_SIGMA) copy(scale = LIGHTEST_SCALE) else this }
+    return blurs.dropLast(1) + lightest + BlurLevel(0f, 1f)
 }
 
 /** How often a picture can be halved before it is smaller than [scale]. */
@@ -373,6 +379,8 @@ internal fun List<BlurLevel>.shareOf(index: Int, sigma: Float): Float {
 }
 
 private const val SIGMA_STEP = 2.5f
+
+internal const val LIGHTEST_SCALE = 0.5f
 
 internal fun BlurGradientType.brush(size: Size, color: (intensity: Float) -> Color): Brush {
     val stops = Array(GRADIENT_STOPS) { i ->

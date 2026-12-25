@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- perf(android): a `backdropBlur` with a gradient takes about 40% less GPU work on Android 12+, and looks the same. Its
+  lightest blur ran at full size and cost as much as all the others together. On a Pixel 4a, two such blurs over scrolling
+  content missed a fifth of all frames and now miss none
 - perf: a `backdropBlur` with a gradient keeps its masks and its tint between draws instead of building them again each
   time. With four blurs on one screen, a Pixel 4a spends about a quarter less time per frame drawing on the UI thread
 
