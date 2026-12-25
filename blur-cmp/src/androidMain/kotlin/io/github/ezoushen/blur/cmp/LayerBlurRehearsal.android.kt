@@ -119,6 +119,8 @@ private class LayerBlurParts(private val graphicsContext: GraphicsContext, shape
         blurred(0f, LIGHT, TileMode.Clamp),
         blurred(LIGHT, LIGHT, TileMode.Clamp),
         blurred(HEAVY, 0f, TileMode.Clamp),
+        blurred(LIGHTEST, 0f, TileMode.Clamp),
+        blurred(0f, LIGHTEST, TileMode.Clamp),
         blurred(LIGHT, 0f, TileMode.Decal),
         blurred(0f, LIGHT, TileMode.Decal),
     ) + shapeByShape + listOf(
@@ -159,5 +161,8 @@ private class LayerBlurParts(private val graphicsContext: GraphicsContext, shape
         /** Skia shrinks the picture before a heavy blur, which takes another program. */
         val LIGHT = blurRadius(MIN_BLUR_SIGMA)
         val HEAVY = 2 * LIGHT
+
+        /** The lightest level of a gradient, which takes programs for a smaller kernel. */
+        val LIGHTEST = blurRadius(MIN_BLUR_SIGMA * LIGHTEST_SCALE)
     }
 }
