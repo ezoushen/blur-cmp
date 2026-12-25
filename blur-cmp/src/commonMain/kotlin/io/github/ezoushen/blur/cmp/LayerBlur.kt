@@ -12,10 +12,16 @@ import androidx.compose.ui.unit.toSize
 import kotlin.math.ceil
 
 /**
- * Whether [contentBlur] and [backdropBlur] blur on this device. Android can only from version 12 on. Before that the
+ * Whether [contentBlur] and [backdropBlur] blur on this device. Android can only from version 10 on. Before that the
  * content stays sharp and [backdropBlur] draws nothing, so a design that relies on either needs a fallback.
  */
-val isLayerBlurSupported: Boolean by lazy { BlurEffect(1f, 1f, TileMode.Clamp).isSupported() }
+val isLayerBlurSupported: Boolean get() = hasBlurEffect || blursWithoutEffect
+
+/** Whether a layer can have an effect that blurs it. */
+internal expect val hasBlurEffect: Boolean
+
+/** Whether a layer drawn into others is up to date in all of them in the same frame, as a [TapBlur] needs. */
+internal expect val blursWithoutEffect: Boolean
 
 /**
  * Whether a layer drawn smaller really has fewer pixels to blur. Android gives each layer with an effect a texture of its

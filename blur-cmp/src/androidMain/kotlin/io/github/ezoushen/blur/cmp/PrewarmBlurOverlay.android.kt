@@ -17,7 +17,7 @@ actual fun PrewarmBlurOverlay() {
     val textMeasurer = rememberTextMeasurer()
     LaunchedEffect(Unit) {
         BlurOverlayPrewarm.prewarm(context)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@LaunchedEffect
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@LaunchedEffect
         delay(LAUNCH_MS)
         if (blursRehearsed) return@LaunchedEffect
         blursRehearsed = true

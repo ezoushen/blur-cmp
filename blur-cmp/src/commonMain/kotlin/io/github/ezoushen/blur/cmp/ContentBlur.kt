@@ -75,8 +75,12 @@ internal class ContentBlurPainter(private val graphicsContext: GraphicsContext) 
     private val content = graphicsContext.createGraphicsLayer()
     private val blurred = graphicsContext.createGraphicsLayer()
     private val mix = graphicsContext.createGraphicsLayer()
+    private var taps: TapBlur? = null
 
-    fun release() = listOf(content, blurred, mix).forEach(graphicsContext::releaseGraphicsLayer)
+    fun release() {
+        listOf(content, blurred, mix).forEach(graphicsContext::releaseGraphicsLayer)
+        taps?.release()
+    }
 
     /** Draws [picture], as large as [scope], blurred as [step] says, out of a blur that grows to [heaviest]. */
     fun draw(scope: DrawScope, heaviest: Float, step: ContentBlurStep, clip: Boolean, picture: DrawScope.() -> Unit) = with(scope) {
@@ -84,7 +88,12 @@ internal class ContentBlurPainter(private val graphicsContext: GraphicsContext) 
         val full = IntSize(ceil(size.width + 2 * margin).toInt(), ceil(size.height + 2 * margin).toInt())
 
         content.record(size = full) { translate(margin, margin) { picture(scope) } }
-        blurred.recordBlurred(this, full, step.sigma, step.scale, clip) { drawLayer(content) }
+        val blurred = if (hasBlurEffect) {
+            blurred.apply { recordBlurred(scope, full, step.sigma, step.scale, clip) { drawLayer(content) } }
+        } else {
+            val taps = taps ?: TapBlur(graphicsContext).also { taps = it }
+            taps.record(this, full, step.sigma, clip) { drawLayer(content) }
+        }
         blurred.alpha = step.weight
         blurred.blendMode = if (step.weight < 1f) BlendMode.Plus else BlendMode.SrcOver
         val drawBlurred: DrawScope.() -> Unit = {
