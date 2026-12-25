@@ -450,7 +450,7 @@ supports that target.
   │ Tint (POST_BLUR)    │ drawTint(canvas)     │ tintLayer on top of  │
   │                     │ after blur draw      │ backdrop sublayer    │
   ├─────────────────────┼──────────────────────┼──────────────────────┤
-  │ Tint (PRE_BLUR)     │ applyTint(bitmap)    │ 2nd BackdropView     │
+  │ Tint (PRE_BLUR)     │ drawn on the capture │ 2nd BackdropView     │
   │                     │ before blur pass     │ with compositingFilter│
   │                     │                      │ before main blur     │
   ├─────────────────────┼──────────────────────┼──────────────────────┤

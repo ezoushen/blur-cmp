@@ -258,6 +258,8 @@ Available modes: `Normal`, `ColorDodge`, `ColorBurn`, `Multiply`, `Screen`, `Ove
 
 Color Dodge with tint creates a brightening bloom effect.
 
+On Android 7 to 9 the overlays draw every mode as `Normal`.
+
 `Modifier.backdropBlur` and `Modifier.contentBlur` take the same modes as `tintBlendMode`, on Android 10 and later and on
 iOS.
 
