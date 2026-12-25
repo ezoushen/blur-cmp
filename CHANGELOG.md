@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- feat: `backdropBlur` and `contentBlur` take a `tintBlendMode`, one of the 12 `BlurBlendMode`s, for their tint. `contentBlur`
+  has a new overload with a tint, whose strength is its alpha times `progress`; it colours only what the content covers
 - feat(android): `backdropBlur` and `contentBlur` also blur on Android 10 and 11. The blur is part of the frame it is shown
   in, as on newer versions, so it stays in step with what moves under it
 - perf(android): a `backdropBlur` with a gradient takes about 40% less GPU work on Android 12+, and looks the same. Its
@@ -9,6 +11,8 @@
   content missed a fifth of all frames and now miss none
 - perf: a `backdropBlur` with a gradient keeps its masks and its tint between draws instead of building them again each
   time. With four blurs on one screen, a Pixel 4a spends about a quarter less time per frame drawing on the UI thread
+- fix(android): a tint with `TintOrder.PRE_BLUR` shows in every overlay and blur view on Android 10 and up, in all blend
+  modes. Most of them drew no tint before, and those that did on Android 12+ had a rim of plain tint along their edges
 
 ## [0.11.2] — 2026-12-25
 

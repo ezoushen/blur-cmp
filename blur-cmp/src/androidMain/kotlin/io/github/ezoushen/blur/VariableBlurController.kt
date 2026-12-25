@@ -136,10 +136,12 @@ class VariableBlurController(
             }
             if (this.config.tintOrder != config.tintOrder) {
                 contentDirty = true
+                surfaceTextureCapture?.discardQueuedFrame()
             } else if (config.tintOrder == TintOrder.PRE_BLUR &&
                 (this.config.tintColor != config.tintColor ||
                  this.config.tintBlendModeOrdinal != config.tintBlendModeOrdinal)) {
                 contentDirty = true
+                surfaceTextureCapture?.discardQueuedFrame()
             } else {
                 configDirty = true
             }
@@ -455,17 +457,16 @@ class VariableBlurController(
         stCapture.init(externalTexId, scaledWidth, scaledHeight)
 
         val tc0 = if (BlurPerfMonitor.enabled) System.nanoTime() else 0L
-        if (!stCapture.capture(view, source, scaledWidth, scaledHeight)) {
+        if (!stCapture.capture(
+            view, source, scaledWidth, scaledHeight,
+            if (config.tintOrder == TintOrder.PRE_BLUR) configuredTintPaint() else null,
+        )) {
             if (stCapture.isFirstFramePending()) return false
             return updateLegacy(view, source, scaledWidth, scaledHeight, scaledMaxRadius, effectiveDownsample)
         }
 
         algorithm.setExternalInputEnabled(true)
         val blurInput = obtainCaptureBitmap(scaledWidth, scaledHeight) ?: return false
-
-        if (config.tintOrder == TintOrder.PRE_BLUR) {
-            applyTint(blurInput)
-        }
 
         val tb0 = if (BlurPerfMonitor.enabled) System.nanoTime() else 0L
         blurredBitmap = algorithm.blur(blurInput, scaledMaxRadius)
@@ -491,35 +492,29 @@ class VariableBlurController(
      * Applies tint with blend mode to the captured bitmap (pre-blur path).
      */
     private fun applyTint(bitmap: Bitmap) {
-        val color = config.tintColor ?: return
+        val paint = configuredTintPaint() ?: return
+        Canvas(bitmap).drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), paint)
+    }
 
-        val canvas = Canvas(bitmap)
+    private fun configuredTintPaint(): Paint? {
+        val color = config.tintColor ?: return null
         tintPaint.color = color
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val ordinal = config.tintBlendModeOrdinal
             tintPaint.blendMode = if (ordinal != null) {
                 try { BLEND_MODE_VALUES[ordinal] } catch (_: Exception) { null }
             } else null
         }
-
-        canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), tintPaint)
+        return tintPaint
     }
 
     /**
      * Draws a tint rectangle on the canvas using the configured tint color and blend mode.
      */
     private fun drawTint(canvas: Canvas) {
-        val color = config.tintColor ?: return
-        tintPaint.color = color
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val ordinal = config.tintBlendModeOrdinal
-            tintPaint.blendMode = if (ordinal != null) {
-                try { BLEND_MODE_VALUES[ordinal] } catch (_: Exception) { null }
-            } else null
-        }
+        val paint = configuredTintPaint() ?: return
         val view = blurView ?: return
-        canvas.drawRect(0f, 0f, view.width.toFloat(), view.height.toFloat(), tintPaint)
+        canvas.drawRect(0f, 0f, view.width.toFloat(), view.height.toFloat(), paint)
     }
 
     fun drawPostBlurTint(canvas: Canvas) {

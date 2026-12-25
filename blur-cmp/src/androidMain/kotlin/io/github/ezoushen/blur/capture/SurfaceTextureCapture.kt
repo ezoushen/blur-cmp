@@ -1,5 +1,6 @@
 package io.github.ezoushen.blur.capture
 
+import android.graphics.Paint
 import android.graphics.SurfaceTexture
 import android.os.Build
 import android.os.Handler
@@ -103,9 +104,10 @@ class SurfaceTextureCapture {
      * @param sourceView The view to capture
      * @param width The capture width
      * @param height The capture height
+     * @param tint Drawn over the whole buffer after the source, with its colour and blend mode; null for none
      * @return true if capture succeeded
      */
-    fun capture(blurView: View, sourceView: View, width: Int, height: Int): Boolean {
+    fun capture(blurView: View, sourceView: View, width: Int, height: Int, tint: Paint? = null): Boolean {
         val surf = surface ?: return false
         val st = surfaceTexture ?: return false
 
@@ -162,9 +164,12 @@ class SurfaceTextureCapture {
                 // queued makes that frame sample with the next size's geometry.
                 val scaleX = lastWidth.toFloat() / blurView.width
                 val scaleY = lastHeight.toFloat() / blurView.height
+                val saved = canvas.save()
                 canvas.scale(scaleX, scaleY)
                 canvas.translate(-offsetX.toFloat(), -offsetY.toFloat())
                 sourceView.draw(canvas)
+                canvas.restoreToCount(saved)
+                if (tint != null) canvas.drawRect(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), tint)
             } finally {
                 queuedRequestVersion = requestVersion
                 firstFramePending.set(true)
@@ -204,6 +209,11 @@ class SurfaceTextureCapture {
         is BlurView -> blurView.captureRequestVersion()
         is VariableBlurView -> blurView.captureRequestVersion()
         else -> 0L
+    }
+
+    /** A frame queued before a tint change carries the old tint, and the request version does not tell. */
+    internal fun discardQueuedFrame() {
+        queuedRequestVersion = Long.MIN_VALUE
     }
 
     internal fun isFirstFramePending(): Boolean = firstFramePending.get()

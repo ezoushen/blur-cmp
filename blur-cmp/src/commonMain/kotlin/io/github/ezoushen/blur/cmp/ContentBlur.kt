@@ -3,12 +3,15 @@ package io.github.ezoushen.blur.cmp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -30,17 +33,38 @@ import kotlin.math.ceil
  * @see isLayerBlurSupported
  */
 fun Modifier.contentBlur(radius: Dp, clip: Boolean = true, progress: () -> Float = { 1f }): Modifier =
-    this then ContentBlurElement(radius, clip, progress)
+    this then ContentBlurElement(radius, Color.Unspecified, BlurBlendMode.Normal, clip, progress)
+
+/**
+ * Blurs the content and tints it, as [contentBlur] does without a tint.
+ *
+ * The tint colours only what the content covers: where the content is see-through, what is under it shows through as
+ * much as without the tint. Its strength is the alpha of [tint] times [progress], so the content is untouched at 0.
+ *
+ * @param tint Drawn over the blurred content, with the alpha it has.
+ * @param tintBlendMode How [tint] combines with the blurred content under it.
+ */
+fun Modifier.contentBlur(
+    radius: Dp,
+    tint: Color,
+    tintBlendMode: BlurBlendMode = BlurBlendMode.Normal,
+    clip: Boolean = true,
+    progress: () -> Float = { 1f },
+): Modifier = this then ContentBlurElement(radius, tint, tintBlendMode, clip, progress)
 
 private data class ContentBlurElement(
     val radius: Dp,
+    val tint: Color,
+    val tintBlendMode: BlurBlendMode,
     val clip: Boolean,
     val progress: () -> Float,
 ) : ModifierNodeElement<ContentBlurNode>() {
-    override fun create() = ContentBlurNode(radius, clip, progress)
+    override fun create() = ContentBlurNode(radius, tint, tintBlendMode, clip, progress)
 
     override fun update(node: ContentBlurNode) {
         node.radius = radius
+        node.tint = tint
+        node.tintBlendMode = tintBlendMode
         node.clip = clip
         node.progress = progress
     }
@@ -48,21 +72,30 @@ private data class ContentBlurElement(
     override fun InspectorInfo.inspectableProperties() {
         name = "contentBlur"
         properties["radius"] = radius
+        properties["tint"] = tint
+        properties["tintBlendMode"] = tintBlendMode
         properties["clip"] = clip
     }
 }
 
-private class ContentBlurNode(var radius: Dp, var clip: Boolean, var progress: () -> Float) :
+private class ContentBlurNode(
+    var radius: Dp,
+    var tint: Color,
+    var tintBlendMode: BlurBlendMode,
+    var clip: Boolean,
+    var progress: () -> Float,
+) :
     Modifier.Node(),
     DrawModifierNode {
     private var painter: ContentBlurPainter? = null
 
     override fun ContentDrawScope.draw() {
-        val step = contentBlurStep(progress(), radius.toPx())
+        val progress = progress()
+        val step = contentBlurStep(progress, radius.toPx())
         if (step == null || hasNoArea || !isLayerBlurSupported) return drawContent()
         val painter = painter ?: ContentBlurPainter(requireGraphicsContext()).also { painter = it }
         val content: DrawScope.() -> Unit = { this@draw.drawContent() }
-        painter.draw(this, blurSigma(radius.toPx()), step, clip, content)
+        painter.draw(this, blurSigma(radius.toPx()), step, clip, tint, tintBlendMode.toComposeBlendMode(), progress, content)
     }
 
     override fun onDetach() {
@@ -76,14 +109,28 @@ internal class ContentBlurPainter(private val graphicsContext: GraphicsContext) 
     private val blurred = graphicsContext.createGraphicsLayer()
     private val mix = graphicsContext.createGraphicsLayer()
     private var taps: TapBlur? = null
+    private var tinted: TintLayers? = null
 
     fun release() {
         listOf(content, blurred, mix).forEach(graphicsContext::releaseGraphicsLayer)
         taps?.release()
+        tinted?.release()
     }
 
-    /** Draws [picture], as large as [scope], blurred as [step] says, out of a blur that grows to [heaviest]. */
-    fun draw(scope: DrawScope, heaviest: Float, step: ContentBlurStep, clip: Boolean, picture: DrawScope.() -> Unit) = with(scope) {
+    /**
+     * Draws [picture], as large as [scope], blurred as [step] says, out of a blur that grows to [heaviest]. The tint
+     * is drawn over the blurred picture at the strength of its alpha times [progress].
+     */
+    fun draw(
+        scope: DrawScope,
+        heaviest: Float,
+        step: ContentBlurStep,
+        clip: Boolean,
+        tint: Color = Color.Unspecified,
+        tintBlendMode: BlendMode = BlendMode.SrcOver,
+        progress: Float = 1f,
+        picture: DrawScope.() -> Unit,
+    ) = with(scope) {
         val margin = if (clip) 0f else ceil(heaviest * SIGMAS_IN_KERNEL)
         val full = IntSize(ceil(size.width + 2 * margin).toInt(), ceil(size.height + 2 * margin).toInt())
 
@@ -94,22 +141,69 @@ internal class ContentBlurPainter(private val graphicsContext: GraphicsContext) 
             val taps = taps ?: TapBlur(graphicsContext).also { taps = it }
             taps.record(this, full, step.sigma, clip) { drawLayer(content) }
         }
+        val strength = if (tint.isSpecified) tint.alpha * progress.coerceIn(0f, 1f) else 0f
+        // Costs no layer of its own. A blend does: it has to be kept off what the picture leaves see-through.
+        val filter = if (strength > 0f && tintBlendMode == BlendMode.SrcOver) {
+            ColorFilter.tint(tint.copy(alpha = strength), BlendMode.SrcAtop)
+        } else {
+            null
+        }
+        blurred.colorFilter = if (step.weight < 1f) null else filter
         blurred.alpha = step.weight
         blurred.blendMode = if (step.weight < 1f) BlendMode.Plus else BlendMode.SrcOver
-        val drawBlurred: DrawScope.() -> Unit = {
-            stretched(from = blurred.size, to = full.toSize()) { drawLayer(blurred) }
-        }
         if (step.weight < 1f) {
             mix.compositingStrategy = CompositingStrategy.Offscreen
+            mix.colorFilter = filter
             mix.record(size = full) {
                 // Adding the two shares keeps translucent content exactly as translucent as it is.
                 drawLayer(content)
                 drawRect(Color.Black, alpha = 1f - step.weight, blendMode = BlendMode.DstIn)
-                drawBlurred()
+                stretched(from = blurred.size) { drawLayer(blurred) }
             }
         }
-        val drawPicture: DrawScope.() -> Unit = { if (step.weight < 1f) drawLayer(mix) else drawBlurred() }
-        if (clip) clipRect { drawPicture() } else translate(-margin, -margin) { drawPicture() }
+        val untinted = if (step.weight < 1f) mix else blurred
+        val shown = if (strength > 0f && filter == null) {
+            val layers = tinted ?: TintLayers(graphicsContext).also { tinted = it }
+            layers.record(this, untinted, tint, tintBlendMode, strength)
+        } else {
+            untinted
+        }
+        val drawShown: DrawScope.() -> Unit = { stretched(from = shown.size, to = full.toSize()) { drawLayer(shown) } }
+        if (clip) clipRect { drawShown() } else translate(-margin, -margin) { drawShown() }
+    }
+}
+
+/**
+ * The blurred picture with a tint blended over it that colours only what the picture covers. That is the picture with,
+ * drawn over it by source-atop, the tint blended with the picture at its strength. Elsewhere the tint alone would show,
+ * so the blended copy is opaque and only source-atop keeps it within the picture.
+ */
+private class TintLayers(private val graphicsContext: GraphicsContext) {
+    /** The picture, kept in a layer of its own as the blend draws it twice and a blur would be run for each. */
+    private val copy = graphicsContext.createGraphicsLayer()
+    private val blended = graphicsContext.createGraphicsLayer()
+    private val result = graphicsContext.createGraphicsLayer()
+
+    init {
+        for (layer in listOf(copy, blended, result)) layer.compositingStrategy = CompositingStrategy.Offscreen
+        blended.blendMode = BlendMode.SrcAtop
+    }
+
+    fun release() = listOf(copy, blended, result).forEach(graphicsContext::releaseGraphicsLayer)
+
+    /** The result is as large as [picture], which can be a small copy still to be stretched. */
+    fun record(scope: DrawScope, picture: GraphicsLayer, tint: Color, blendMode: BlendMode, strength: Float) = with(scope) {
+        copy.record(size = picture.size) { drawLayer(picture) }
+        blended.alpha = strength
+        blended.record(size = picture.size) {
+            drawLayer(copy)
+            drawRect(tint.copy(alpha = 1f), blendMode = blendMode)
+        }
+        result.record(size = picture.size) {
+            drawLayer(copy)
+            drawLayer(blended)
+        }
+        result
     }
 }
 

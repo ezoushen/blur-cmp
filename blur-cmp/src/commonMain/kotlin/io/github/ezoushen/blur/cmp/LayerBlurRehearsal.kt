@@ -55,12 +55,12 @@ internal class LayerBlurRehearsal(private val graphicsContext: GraphicsContext, 
     // On iOS a recording keeps a layer, not what was in it at the time, so every scene has layers of its own.
     private fun content(progress: Float, clip: Boolean, picture: DrawScope.() -> Unit = this.picture): DrawScope.() -> Unit {
         val painter = ContentBlurPainter(graphicsContext).also(contentPainters::add)
-        return { contentBlurStep(progress, RADIUS)?.let { painter.draw(this, HEAVIEST, it, clip, picture) } }
+        return { contentBlurStep(progress, RADIUS)?.let { painter.draw(this, HEAVIEST, it, clip, picture = picture) } }
     }
 
     private fun backdrop(gradient: BlurGradientType?): DrawScope.() -> Unit {
         val painter = BackdropBlurPainter(graphicsContext).also(backdropPainters::add)
-        return { painter.draw(this, HEAVIEST, gradient, background = GLASS, tint = GLASS, picture) }
+        return { painter.draw(this, HEAVIEST, gradient, background = GLASS, tint = GLASS, source = picture) }
     }
 
     companion object {
