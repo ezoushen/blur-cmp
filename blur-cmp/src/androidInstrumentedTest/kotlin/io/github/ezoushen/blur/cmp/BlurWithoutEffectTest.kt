@@ -26,6 +26,7 @@ import io.github.ezoushen.blur.engine.BackdropTestActivity
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sqrt
+import kotlin.system.measureNanoTime
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -117,6 +118,33 @@ class BlurWithoutEffectTest {
             val step = requireNotNull(contentBlurStep(progress, 69f))
             assertFlat("content $progress", 4f) { content.draw(this, blurSigma(69f), step, clip = true, picture = flat) }
         }
+    }
+
+    /** The system goes through all layers of a frame first, and through one again for each place it is drawn in. */
+    @Test
+    fun blursWithinEachOtherAreDrawnWithoutDelay() {
+        val rows = List(100) { graphicsContext.createGraphicsLayer() }
+        val bar = BackdropBlurPainter(graphicsContext)
+        val sheet = BackdropBlurPainter(graphicsContext)
+        val screen = ContentBlurPainter(graphicsContext)
+        val step = requireNotNull(contentBlurStep(1f, 60f))
+        val fastest = List(5) { i ->
+            val list: DrawScope.() -> Unit = {
+                for (row in rows) {
+                    row.record { drawRect(if (i % 2 == 0) Color.Red else Color.Black) }
+                    drawLayer(row)
+                }
+            }
+            record {
+                screen.draw(this, step.sigma, step, clip = true) {
+                    sheet.draw(this, 69f, FADE, Color.Unspecified, Color.Unspecified) {
+                        bar.draw(this, 69f, FADE, Color.Unspecified, Color.Unspecified, source = list)
+                    }
+                }
+            }
+            measureNanoTime { drawn() } / 1_000_000
+        }.min()
+        assertTrue(fastest < 100, "a frame took $fastest ms")
     }
 
     private fun assertFlat(name: String, tolerance: Float, blur: DrawScope.() -> Unit) {
