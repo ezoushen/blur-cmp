@@ -7,6 +7,9 @@ import androidx.compose.ui.graphics.Color
 /** The kinds of view of this platform worth trying under a blur. */
 expect val nativeViews: List<String>
 
+/** Whether the blur modifiers work on a screen that has all of [nativeViews]. */
+expect val blursBesideNativeViews: Boolean
+
 @Composable
 expect fun NativeView(kind: String, colour: Color, modifier: Modifier)
 

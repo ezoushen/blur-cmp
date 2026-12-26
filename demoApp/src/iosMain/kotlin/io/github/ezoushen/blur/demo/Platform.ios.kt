@@ -13,6 +13,8 @@ import platform.UIKit.UIView
 
 actual val nativeViews = listOf("UILabel")
 
+actual val blursBesideNativeViews = true
+
 @OptIn(ExperimentalForeignApi::class)
 @Composable
 actual fun NativeView(kind: String, colour: Color, modifier: Modifier) = UIKitView(

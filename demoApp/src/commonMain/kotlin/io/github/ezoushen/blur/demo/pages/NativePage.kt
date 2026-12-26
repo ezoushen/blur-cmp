@@ -4,10 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +38,7 @@ import io.github.ezoushen.blur.demo.Patches
 import io.github.ezoushen.blur.demo.Say
 import io.github.ezoushen.blur.demo.Sheet
 import io.github.ezoushen.blur.demo.Type
+import io.github.ezoushen.blur.demo.blursBesideNativeViews
 import io.github.ezoushen.blur.demo.nativeViews
 import io.github.ezoushen.blur.demo.onIt
 
@@ -56,12 +59,21 @@ fun NativePage() {
         if (modifierOn) Box(Modifier.fillMaxSize().backdropBlur(state, radius = 14.dp))
         ControlPanel(if (modifierOn) MODIFIER_CODE else OVERLAY_CODE, Modifier.align(Alignment.BottomCenter)) {
             Choice("Over these views", listOf(true, false), modifierOn, { if (it) "backdropBlur" else "Nothing" }) { modifierOn = it }
-            Say("The modifier blurs what Compose draws. The overlay blurs whatever is on the screen.", color = InkSoft)
+            Say(
+                if (blursBesideNativeViews) {
+                    "The modifier blurs what Compose draws. The overlay blurs whatever is on the screen."
+                } else {
+                    "On this version of Android, the modifier does not blur beside a SurfaceView. The overlay blurs all of it."
+                },
+                color = InkSoft,
+            )
             Button("Open a BlurOverlay", Modifier.fillMaxWidth()) { modifierOn = false; overlayOn = true }
         }
         if (overlayOn) {
+            // Read outside the overlay: within it, Android 10 does not say where the bars are.
+            val bars = WindowInsets.navigationBars.asPaddingValues()
             BlurOverlay(rememberBlurOverlayState(BlurOverlayConfig(radius = 14f)), Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().navigationBarsPadding().padding(20.dp), Alignment.BottomCenter) {
+                Box(Modifier.fillMaxSize().padding(bars).padding(20.dp), Alignment.BottomCenter) {
                     Column(Modifier.fillMaxWidth().background(Sheet, RoundedCornerShape(18.dp)).padding(24.dp), Arrangement.spacedBy(12.dp)) {
                         Say("Every one of them is blurred now", Type.title)
                         Button("Close", Modifier.fillMaxWidth()) { overlayOn = false }

@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
+import android.os.Build
 import android.view.Gravity
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -18,6 +19,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 
 actual val nativeViews = listOf("TextView", "TextureView", "SurfaceView")
+
+actual val blursBesideNativeViews = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
 @Composable
 actual fun NativeView(kind: String, colour: Color, modifier: Modifier) = AndroidView(
