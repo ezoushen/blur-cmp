@@ -1,5 +1,8 @@
 # Android Blur Pipeline — Performance Report
 
+Measured in March 2026 on the gradient blur (`VariableBlurView`). Uniform overlays on API 29+ have since moved off the UI
+thread, and their timings are not in this report.
+
 ## Final Results (Pixel 9, Variable Blur, 270x600 @ 4x downsample)
 
 ```

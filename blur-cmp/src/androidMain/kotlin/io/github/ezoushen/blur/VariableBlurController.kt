@@ -29,7 +29,7 @@ import io.github.ezoushen.blur.util.BitmapPool
  * controller.setGradient(BlurGradient.verticalGradient(0f, 30f))
  * controller.init(blurView, decorView)
  *
- * // In onPreDraw:
+ * // After the window has drawn:
  * if (controller.update()) {
  *     blurView.invalidate()
  * }
@@ -59,7 +59,7 @@ internal class VariableBlurController(
     private val algorithm = VariableOpenGLBlur()
     private val capture = DecorViewCapture()
 
-    // SurfaceTexture capture for zero-copy API 26-28 path
+    // SurfaceTexture capture for the zero-copy path on API 26+
     private var surfaceTextureCapture: SurfaceTextureCapture? = null
     private var resolvedStrategy: BlurPipelineStrategy? = null
     private val surfaceViewPresence = SurfaceViewPresenceTracker()
@@ -237,7 +237,7 @@ internal class VariableBlurController(
     /**
      * Updates the blur if needed.
      *
-     * Call this in onPreDraw or before drawing.
+     * Call this after the window has drawn, so that a capture holds the current frame.
      *
      * @return true if the blur was updated and the view should be invalidated
      */

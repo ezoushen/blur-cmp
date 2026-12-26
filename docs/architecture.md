@@ -25,8 +25,11 @@
         └─────────────────┘    └──────────────────┘
 ```
 
-The two platforms use **fundamentally different strategies**:
-- **Android**: GPU capture (SurfaceTexture/lockHardwareCanvas) → Kawase blur (OpenGL ES 2.0) → View draw. Uniform `BlurOverlay` backdrops on API 29+ blur on a GL thread (Section 2.0).
+This report covers `BlurOverlay`. The modifiers `backdropBlur` and `contentBlur` draw inside one Compose window and
+share none of the pipelines below.
+
+For the overlay, the two platforms use **fundamentally different strategies**:
+- **Android**: GPU capture (SurfaceTexture/lockHardwareCanvas) → Kawase blur (OpenGL ES 2.0) → `TextureView`. Uniform `BlurOverlay` backdrops on API 29+ blur on a GL thread (Section 2.0).
 - **iOS**: Zero-copy GPU compositor capture via private `CABackdropLayer`
 
 ---
@@ -65,10 +68,10 @@ picture only `PixelCopy` can get. The rest of such a window is captured as in an
 │  Compose Box (BlurOverlay)                           │
 │  ┌────────────────────────────────────────────────┐  │
 │  │  AndroidView(BlurView)                         │  │
-│  │    ├── ViewTreeObserver.OnPreDrawListener       │  │
-│  │    │     → BlurController.update()              │  │
-│  │    └── onDraw(canvas)                           │  │
-│  │          → BlurController.draw(canvas)          │  │
+│  │    ├── ViewTreeObserver.OnDrawListener          │  │
+│  │    │     → posts BlurController.update()        │  │
+│  │    └── TextureView ← eglSwapBuffers             │  │
+│  │          → then the tint, in dispatchDraw()     │  │
 │  ├────────────────────────────────────────────────┤  │
 │  │  AndroidView(FrameLayout > ComposeView)        │  │
 │  │    └── content()  ← sharp overlay               │  │
@@ -77,19 +80,22 @@ picture only `PixelCopy` can get. The rest of such a window is captured as in an
 └──────────────────────────────────────────────────────┘
 ```
 
+The update runs after the window has drawn, so that a capture holds the current frame. While the overlay is live,
+`AndroidBlurFrameDispatcher` asks for one on every frame.
+
 ### 2.2 Per-Frame Pipeline
 
 ```
-       VSYNC / PreDraw
+     Choreographer frame
             │
             ▼
   ┌──────────────────┐
-  │ isLive && isShown │──No──► skip (hold last frame)
+  │ live and visible │──No──► skip (hold last frame)
   └────────┬─────────┘
            │ Yes
            ▼
   ┌────────────────────────────────────────────────────┐
-  │ 1. CAPTURE (DecorViewCapture)                      │
+  │ 1. CAPTURE (SurfaceTextureCapture, API 26+)        │
   │                                                    │
   │    DecorView                                       │
   │    ┌──────────────────────────┐                    │
@@ -100,16 +106,20 @@ picture only `PixelCopy` can get. The rest of such a window is captured as in an
   │    │    │   (isCapturing=true │      (returns in   │
   │    │    │    → draw() returns)│       draw())      │
   │    │    └─ ContentOverlay     │  ◄── hidden        │
-  │    │       (INVISIBLE during  │      (excludedView)│
+  │    │       (alpha 0 during    │      (excludedView)│
   │    │        capture)          │                    │
   │    └──────────────────────────┘                    │
   │                                                    │
   │    Canvas setup:                                   │
   │      scale(1/downsample, 1/downsample)             │
   │      translate(-blurViewX, -blurViewY)             │
-  │      sourceView.draw(softwareCanvas)               │
+  │      sourceView.draw(surface.lockHardwareCanvas()) │
   │                                                    │
-  │    Output: downsampled Bitmap (e.g. 270×585 @ 4x) │
+  │    Output: external GL texture (270×585 @ 4x)      │
+  │                                                    │
+  │    DecorViewCapture fills a Bitmap instead: on     │
+  │    API 24–25, for stacked windows (PixelCopy) and  │
+  │    without external GL textures.                   │
   └────────────────────┬───────────────────────────────┘
                        │
                        ▼
@@ -129,9 +139,9 @@ picture only `PixelCopy` can get. The rest of such a window is captured as in an
   ┌────────────────────────────────────────────────────┐
   │ 3. TINT (configurable via TintOrder)              │
   │                                                    │
-  │    POST_BLUR (default): tint applied in draw()     │
-  │      after blurred bitmap — matches Apple style    │
-  │    PRE_BLUR: tint baked into capture bitmap before │
+  │    POST_BLUR (default): tint drawn over the        │
+  │      blurred frame — matches Apple style           │
+  │    PRE_BLUR: tint baked into the capture before    │
   │      blur — creates softer diffused look           │
   └────────────────────┬───────────────────────────────┘
                        │
@@ -139,7 +149,8 @@ picture only `PixelCopy` can get. The rest of such a window is captured as in an
   ┌────────────────────────────────────────────────────┐
   │ 4. BLUR (OpenGL ES 2.0 — Dual Kawase)             │
   │                                                    │
-  │    Bitmap → GL texture upload                      │
+  │    Input: the external texture, or an uploaded     │
+  │    Bitmap                                          │
   │                                                    │
   │    ┌─── Downsample passes ───┐                     │
   │    │  tex[0] ──5-tap──► tex[1]  (W/2 × H/2)      │
@@ -148,20 +159,21 @@ picture only `PixelCopy` can get. The rest of such a window is captured as in an
   │    │         ...N iterations                       │
   │    └──────────────────────────┘                     │
   │    ┌─── Upsample passes ────┐                      │
-  │    │  tex[N] ──9-tap──► tex[N-1]  (upscale)       │
-  │    │  tex[N-1]──9-tap──► tex[N-2]                  │
+  │    │  tex[N] ──8-tap──► tex[N-1]  (upscale)       │
+  │    │  tex[N-1]──8-tap──► tex[N-2]                  │
   │    │         ...back to tex[0]                     │
   │    └──────────────────────────┘                     │
   │                                                    │
-  │    glReadPixels → output Bitmap                    │
+  │    eglSwapBuffers → TextureView                    │
+  │    (glReadPixels → Bitmap while it has no surface) │
   └────────────────────┬───────────────────────────────┘
                        │
                        ▼
   ┌────────────────────────────────────────────────────┐
-  │ 5. RENDER (BlurView.onDraw)                        │
+  │ 5. RENDER (BlurView)                               │
   │                                                    │
-  │    canvas.drawBitmap(blurred, srcRect, dstRect)    │
-  │    if (POST_BLUR) drawTint(canvas)  ← tint on top │
+  │    the TextureView, or drawBitmap(blurred)         │
+  │    if (POST_BLUR) drawPostBlurTint(canvas) on top  │
   └────────────────────────────────────────────────────┘
 ```
 
@@ -170,20 +182,20 @@ picture only `PixelCopy` can get. The rest of such a window is captured as in an
 ```
   Downsample shader: 5 taps weighted average
   ┌───────────────────────────┐
-  │       ○                   │    ○ = sample point
-  │     ○ ● ○                 │    ● = center (weight 4x)
-  │       ○                   │
+  │     ○   ○                 │    ○ = weight 1x
+  │       ●                   │    ● = center (weight 4x)
+  │     ○   ○                 │
   │  sum = center*4 + 4 corners│
   │  gl_FragColor = sum / 8   │
   └───────────────────────────┘
 
-  Upsample shader: 9 taps (8 surrounding + implied center)
+  Upsample shader: 8 taps (none at the center)
   ┌───────────────────────────┐
-  │   ○   ○   ○               │
+  │       ○                   │
   │     ◉   ◉                 │    ◉ = weight 2x
-  │   ○   ●   ○               │    ○ = weight 1x
+  │   ○       ○               │    ○ = weight 1x
   │     ◉   ◉                 │
-  │   ○   ○   ○               │
+  │       ○                   │
   │  gl_FragColor = sum / 12  │
   └───────────────────────────┘
 
@@ -256,10 +268,10 @@ single child VC of the host root VC. No second `UIWindow`, no `makeKeyAndVisible
   │  │  │  │ Blur Container (alpha-ctrl)  │    │  │  │
   │  │  │  │  ├ (opt) Pre-blend Backdrop  │    │  │  │
   │  │  │  │  │    └ tintLayer (ColorDodge)│   │  │  │
-  │  │  │  │  └ BackdropView              │    │  │  │
-  │  │  │  │      ├ CABackdropLayer       │    │  │  │
-  │  │  │  │      │   └ filters:[blur(16)]│    │  │  │
-  │  │  │  │      └ tintLayer (Normal)    │    │  │  │
+  │  │  │  │  ├ BackdropView              │    │  │  │
+  │  │  │  │  │    └ CABackdropLayer      │    │  │  │
+  │  │  │  │  │        filters:[blur(16)] │    │  │  │
+  │  │  │  │  └ Tint UIView (Normal)      │    │  │  │
   │  │  │  ├──────────────────────────────┤    │  │  │
   │  │  │  │ ComposeUIViewController      │    │  │  │ ← content(), sharp,
   │  │  │  │   (opaque=false)             │    │  │  │   opaque=false, sibling
@@ -329,7 +341,10 @@ which is why a modal presented from the app window rendered *under* the overlay.
     2. Walk subviews → find "BackdropView"
     3. Extract gaussianBlur CAFilter template
     4. Store filterClass (NSObjectMeta) for variable blur
-    5. removeFromSuperview() → re-parent into our container
+
+  IosBlurState:
+    5. Take the BackdropView of another UIVisualEffectView,
+       removeFromSuperview() → re-parent into our container
 ```
 
 ### 3.4 Tint Modes (controlled by TintOrder)
@@ -338,9 +353,10 @@ which is why a modal presented from the app window rendered *under* the overlay.
   POST_BLUR (default — matches Apple UIVisualEffectView):
   ┌──────────────────────────────┐
   │  BackdropView (blurred)      │
-  │    └── tintLayer             │  ← tint drawn AFTER blur
-  │         .backgroundColor     │
-  │         .compositingFilter   │
+  ├──────────────────────────────┤
+  │  Tint UIView, above it       │  ← tint drawn AFTER blur
+  │    .layer.backgroundColor    │
+  │    .layer.compositingFilter  │
   └──────────────────────────────┘
 
   PRE_BLUR (opt-in — softer diffused look):
@@ -349,7 +365,7 @@ which is why a modal presented from the app window rendered *under* the overlay.
   │    .filters = [blur(r=0)]    │     (captures raw, no blur)
   │    └── tintLayer             │  ← tint composited on raw pixels
   │         .compositingFilter   │     THEN the main backdrop blurs
-  │              = "colorDodge"  │     the already-tinted result
+  │      = "colorDodgeBlendMode" │     the already-tinted result
   ├──────────────────────────────┤
   │  Main BackdropView (blurred) │
   │    .filters = [blur(r=16)]   │
@@ -370,21 +386,22 @@ supports that target.
   │                     │      ANDROID         │        iOS           │
   ├─────────────────────┼──────────────────────┼──────────────────────┤
   │ Capture method      │ sourceView.draw()    │ CABackdropLayer      │
-  │                     │ (software canvas)    │ (GPU compositor)     │
+  │                     │ (hardware canvas,    │ (GPU compositor)     │
+  │                     │ API 26+)             │                      │
   ├─────────────────────┼──────────────────────┼──────────────────────┤
   │ Blur engine         │ OpenGL ES 2.0        │ CAFilter (Metal)     │
   │                     │ Dual Kawase shader   │ gaussianBlur /       │
   │                     │                      │ variableBlur         │
   ├─────────────────────┼──────────────────────┼──────────────────────┤
-  │ CPU copies          │ 0 off the UI thread, │ 0 (zero-copy)       │
-  │                     │ else 2               │                      │
+  │ CPU copies          │ 0; up to 2 when      │ 0 (zero-copy)        │
+  │                     │ captured as a Bitmap │                      │
   ├─────────────────────┼──────────────────────┼──────────────────────┤
   │ Content overlay     │ ComposeView in       │ Nested ComposeVC in  │
   │                     │ FrameLayout          │ container VC, same   │
   │                     │ (excludedView)       │ window (opaque=false)│
   ├─────────────────────┼──────────────────────┼──────────────────────┤
-  │ Tint (POST_BLUR)    │ drawTint(canvas)     │ tintLayer on top of  │
-  │                     │ after blur draw      │ backdrop sublayer    │
+  │ Tint (POST_BLUR)    │ drawn on the canvas  │ Tint view above the  │
+  │                     │ over the blur        │ backdrop view        │
   ├─────────────────────┼──────────────────────┼──────────────────────┤
   │ Tint (PRE_BLUR)     │ drawn on the capture │ 2nd BackdropView     │
   │                     │ before blur pass     │ with compositingFilter│
@@ -397,8 +414,8 @@ supports that target.
   │ Variable blur       │ VariableBlurView     │ variableBlur CAFilter│
   │                     │ + VariableOpenGLBlur │ + CGImage mask       │
   ├─────────────────────┼──────────────────────┼──────────────────────┤
-  │ Frame trigger       │ ViewTreeObserver     │ Automatic (GPU       │
-  │                     │ .OnPreDrawListener   │ compositor, always   │
+  │ Frame trigger       │ Choreographer while  │ Automatic (GPU       │
+  │                     │ live, else a request │ compositor, always   │
   │                     │                      │ live)                │
   └─────────────────────┴──────────────────────┴──────────────────────┘
 ```
@@ -436,10 +453,10 @@ supports that target.
                          ▼                   │
                  ┌───────────────┐           │
                  │BlurController │           │
-                 │ .capture()    │           │
-                 │ .blur()       │           │
-                 │ .draw()       │           │
-                 │  + drawTint() │           │
+                 │ .update():    │           │
+                 │  capture+blur │           │
+                 │ .drawPostBlur │           │
+                 │  Tint()       │           │
                  └───────────────┘           │
 ```
 

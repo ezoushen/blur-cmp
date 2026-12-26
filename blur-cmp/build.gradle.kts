@@ -67,7 +67,6 @@ kotlin {
         }
 
         iosMain.dependencies {
-            // iOS blur views bundled as Swift sources
             implementation(libs.jetbrains.lifecycle.viewmodel.compose)
         }
 
