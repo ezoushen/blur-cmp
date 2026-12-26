@@ -65,8 +65,9 @@ The blur engine is bundled — no additional dependencies needed.
 
 The modifiers blur what Compose draws, within one window. A view that does not draw into Compose, such as a UIKit view on
 iOS or a `SurfaceView` on Android, stays sharp under them, and in a dialog over its source `backdropBlur` shows no blur.
-On Android they need version 10 or later. `BlurOverlay` blurs all of that too, from Android 7 on. On iOS it always fills
-the whole window, whatever size its `modifier` has.
+On Android they need version 10 or later. With a `SurfaceView` in the same `ComposeView`, they do not blur on 10 and 11,
+and on 12 and 13 `backdropBlur` does not while it or its source is scaled or turned. `BlurOverlay` blurs all of that too,
+from Android 7 on. On iOS it always fills the whole window, whatever size its `modifier` has.
 
 ### BlurOverlay — a layer over the screen
 

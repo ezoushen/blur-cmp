@@ -10,16 +10,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsContext
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.isIdentity
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -29,9 +32,11 @@ import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toIntSize
 import androidx.compose.ui.unit.toSize
@@ -78,6 +83,10 @@ fun rememberBackdropBlurState(): BackdropBlurState = remember { BackdropBlurStat
 /**
  * Makes the content the picture that [backdropBlur] blurs. Whatever clips or fades it from outside is not part of it, nor
  * are views that do not draw into Compose: a UIKit view on iOS and a SurfaceView on Android stay sharp.
+ *
+ * While a SurfaceView is anywhere in the same ComposeView, [backdropBlur] and [contentBlur] do not blur on Android 10 and
+ * 11, and [backdropBlur] does not on Android 12 and 13 if it or its source is scaled or turned. The system would crash the
+ * app.
  */
 fun Modifier.backdropBlurSource(state: BackdropBlurState): Modifier = this then BackdropBlurSourceElement(state)
 
@@ -191,11 +200,19 @@ internal class BackdropBlurNode(
 
     /** Unspecified for a source in another window: nothing says when to draw its picture again there. */
     private var sourceOffset by mutableStateOf(Offset.Zero)
-    private var painter: BackdropBlurPainter? = null
 
-    override fun onAttach() = state.add(this)
+    /** Where the source or this is scaled or turned, a SurfaceView would not be in exactly the same place in both. */
+    private var bothOnlyMoved by mutableStateOf(true)
+    private var painter: BackdropBlurPainter? = null
+    private var surfaceViews: SurfaceViewWatch? = null
+
+    override fun onAttach() {
+        state.add(this)
+        surfaceViews = watchSurfaceViews(::invalidateDraw)
+    }
 
     override fun onDetach() {
+        surfaceViews?.stop()
         state.remove(this)
         painter?.release()
         painter = null
@@ -220,13 +237,25 @@ internal class BackdropBlurNode(
         val to = here?.takeIf { it.isAttached } ?: return
         val sameWindow = to.findRootCoordinates() == from.findRootCoordinates()
         sourceOffset = if (sameWindow) to.localPositionOf(from, Offset.Zero) else Offset.Unspecified
+        bothOnlyMoved = surfaceViews == null || from.isOnlyMoved() && to.isOnlyMoved()
+    }
+
+    private fun LayoutCoordinates.isOnlyMoved(): Boolean {
+        val toWindow = Matrix().also { findRootCoordinates().transformFrom(this, it) }
+        toWindow[3, 0] = 0f
+        toWindow[3, 1] = 0f
+        return toWindow.isIdentity()
     }
 
     override fun ContentDrawScope.draw() {
         val picture = state.source?.picture
-        if (picture != null && sourceOffset.isSpecified && !hasNoArea) {
+        val hasSurfaceView = surfaceViews?.found == true
+        val canBlur = !hasSurfaceView || hasBlurEffect && bothOnlyMoved
+        if (picture != null && sourceOffset.isSpecified && !hasNoArea && canBlur) {
             val painter = painter ?: BackdropBlurPainter(requireGraphicsContext()).also { painter = it }
-            painter.draw(this, blurSigma(radius.toPx()), gradient, background, tint, tintBlendMode.toComposeBlendMode()) {
+            val mode = tintBlendMode.toComposeBlendMode()
+            val exact = if (hasSurfaceView) ExactArea.of(size.toIntSize(), Rect(sourceOffset, picture.size.toSize())) else null
+            painter.draw(this, blurSigma(radius.toPx()), gradient, background, tint, mode, exact) {
                 translate(sourceOffset.x, sourceOffset.y) { drawLayer(picture) }
             }
         }
@@ -251,6 +280,7 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         shifts.clear()
     }
 
+    /** With [exact], every copy of [source] comes out in exactly the same place, however much smaller it was in between. */
     fun draw(
         scope: DrawScope,
         sigma: Float,
@@ -258,11 +288,22 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         background: Color,
         tint: Color,
         tintBlendMode: BlendMode = BlendMode.SrcOver,
+        exact: ExactArea? = null,
         source: DrawScope.() -> Unit,
     ) = with(scope) {
         clipRect {
             if (background.isSpecified) drawRect(background)
-            drawBlurred(sigma, gradient, source)
+            val levels = blurLevels(sigma, progressive = gradient != null, step = if (exact == null) SIGMA_STEP else EXACT_SIGMA_STEP)
+            if (exact == null) {
+                drawBlurred(size.toIntSize(), sigma, levels, gradient, source)
+            } else {
+                val start = exact.start
+                translate(start.x.toFloat(), start.y.toFloat()) {
+                    drawBlurred(exact.size, sigma, levels.map { it.halvedAtMost(exact.halvings) }, gradient) {
+                        translate(-start.x.toFloat(), -start.y.toFloat()) { source() }
+                    }
+                }
+            }
             if (tint.isSpecified) {
                 if (gradient == null) {
                     drawRect(tint, blendMode = tintBlendMode)
@@ -276,9 +317,13 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         }
     }
 
-    private fun DrawScope.drawBlurred(sigma: Float, fade: BlurGradientType?, source: DrawScope.() -> Unit) {
-        val levels = blurLevels(sigma, progressive = fade != null)
-        val area = size.toIntSize()
+    private fun DrawScope.drawBlurred(
+        area: IntSize,
+        sigma: Float,
+        levels: List<BlurLevel>,
+        fade: BlurGradientType?,
+        source: DrawScope.() -> Unit,
+    ) {
         if (fade == null) {
             val blurred = if (hasBlurEffect) {
                 layer(0).apply { recordBlurred(this@drawBlurred, area, sigma, levels.single().scale, clip = true, source) }
@@ -286,7 +331,7 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
                 val shifts = evenShifts ?: ShiftBlur(graphicsContext).also { evenShifts = it }
                 shifts.record(this, area, sigma, clip = true, source)
             }
-            return stretched(from = blurred.size) { drawLayer(blurred) }
+            return stretched(from = blurred.size, to = area.toSize()) { drawLayer(blurred) }
         }
 
         // Each level counts where the gradient asks for about its strength. The shares add up to one everywhere, so
@@ -297,7 +342,7 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         sum.clip = false
         sum.compositingStrategy = CompositingStrategy.Offscreen
         val strongest = levels.first().sigma
-        val masks = masks.get(Triple(area, sigma, fade)) {
+        val masks = masks.get(Triple(area, levels, fade)) {
             levels.mapIndexed { i, level ->
                 fade.brush(area.scaledBy(level.fadedAt).toSize()) { Color.Black.copy(alpha = levels.shareOf(i, it * strongest)) }
             }
@@ -331,7 +376,7 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
                 )
             }
         }
-        sum.record {
+        sum.record(size = area) {
             levels.indices.map { layer(2 * it + 1) }.forEach { share -> stretched(from = share.size) { drawLayer(share) } }
         }
         drawLayer(sum)
@@ -382,14 +427,59 @@ internal data class BlurLevel(val sigma: Float, val scale: Float, val fadedAt: F
  * at full size it takes as much GPU time as all the rest of the gradient. Its share still ends within a few pixels, so
  * that one is cut at full size: at half, the shares would no longer add up to one.
  */
-internal fun blurLevels(strongest: Float, progressive: Boolean, reduce: Boolean = blursReducedCopies): List<BlurLevel> {
+internal fun blurLevels(
+    strongest: Float,
+    progressive: Boolean,
+    reduce: Boolean = blursReducedCopies,
+    step: Float = SIGMA_STEP,
+): List<BlurLevel> {
     fun level(sigma: Float) = BlurLevel(sigma, (MIN_BLUR_SIGMA / sigma).coerceAtMost(1f))
     if (!progressive) return listOf(level(strongest))
-    val steps = (ln(strongest / MIN_BLUR_SIGMA) / ln(SIGMA_STEP)).roundToInt().coerceAtLeast(if (strongest > MIN_BLUR_SIGMA) 1 else 0)
+    val steps = (ln(strongest / MIN_BLUR_SIGMA) / ln(step)).roundToInt().coerceAtLeast(if (strongest > MIN_BLUR_SIGMA) 1 else 0)
     val ratio = if (steps == 0) 1f else (strongest / MIN_BLUR_SIGMA).pow(1f / steps)
     val blurs = List(steps + 1) { level(strongest / ratio.pow(it)) }
     val lightest = blurs.last().run { if (reduce && strongest >= MIN_BLUR_SIGMA) copy(scale = LIGHTEST_SCALE) else this }
     return blurs.dropLast(1) + lightest + BlurLevel(0f, 1f)
+}
+
+/** The same blur, with both sizes halved a whole number of times, up to [times]. */
+internal fun BlurLevel.halvedAtMost(times: Int): BlurLevel {
+    fun Float.halved() = 1f / (1 shl halvings(this).coerceAtMost(times))
+    return copy(scale = scale.halved(), fadedAt = fadedAt.halved())
+}
+
+/**
+ * What to blur for an area so that a picture halved up to [halvings] times and stretched again is in exactly the same place:
+ * [size] is a whole number of pixels then, too. It begins at [start], in or before the area.
+ */
+internal class ExactArea(val start: IntOffset, val size: IntSize, val halvings: Int) {
+    companion object {
+        /**
+         * A little larger than [area], and within [picture], past which there is nothing to blur. If that leaves no room,
+         * it is up to three pixels smaller instead.
+         */
+        fun of(area: IntSize, picture: Rect): ExactArea {
+            fun span(halvings: Int, length: Int, from: Float, to: Float): IntRange? {
+                val pixel = 1 shl halvings
+                val larger = (length + pixel - 1) / pixel * pixel
+                return when {
+                    larger <= to -> 0..larger
+                    length - larger >= from -> length - larger..length
+                    halvings > LEAST_EXACT_HALVINGS -> null
+                    else -> 0..(length / pixel * pixel).coerceAtLeast(pixel)
+                }
+            }
+            for (halvings in MOST_EXACT_HALVINGS downTo LEAST_EXACT_HALVINGS) {
+                val x = span(halvings, area.width, picture.left, picture.right) ?: continue
+                val y = span(halvings, area.height, picture.top, picture.bottom) ?: continue
+                return ExactArea(IntOffset(x.first, y.first), IntSize(x.last - x.first, y.last - y.first), halvings)
+            }
+            error("The last one fits any area")
+        }
+
+        private const val MOST_EXACT_HALVINGS = 4
+        private const val LEAST_EXACT_HALVINGS = 2
+    }
 }
 
 /** How often a picture can be halved before it is smaller than [scale]. */
@@ -406,6 +496,9 @@ internal fun List<BlurLevel>.shareOf(index: Int, sigma: Float): Float {
 }
 
 private const val SIGMA_STEP = 2.5f
+
+/** For the blurs of an [ExactArea]. They run on larger copies, and this leaves one out where that would take too long. */
+private const val EXACT_SIGMA_STEP = 3.2f
 
 internal const val LIGHTEST_SCALE = 0.5f
 
