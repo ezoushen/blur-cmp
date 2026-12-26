@@ -277,7 +277,8 @@ class LayerBlurDrawingTest {
     fun theTintOfAContentBlurIsItsAlphaTimesProgress() {
         for (mode in listOf(BlurBlendMode.Normal, BlurBlendMode.Multiply, BlurBlendMode.Difference)) {
             // Up to 0.1 the blur is still being mixed in on Android, so the tint has to be right there too.
-            for (progress in listOf(0f, 0.03f, 0.1f, 0.5f)) {
+            // At 0.0001 the tint is too faint to show, and Skia has no colour filter for one like that.
+            for (progress in listOf(0f, 0.0001f, 0.03f, 0.1f, 0.5f)) {
                 val picture = render { Box(Modifier.fillMaxSize().contentBlur(40.dp, TINT, mode) { progress }.background(PICTURE)) }
                 assertColor(expectedTint(mode, progress = progress), picture.at(100, 100), "$mode at progress $progress")
             }
