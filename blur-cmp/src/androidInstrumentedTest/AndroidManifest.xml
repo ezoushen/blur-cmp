@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity
+            android:name="io.github.ezoushen.blur.TestActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
             android:name="io.github.ezoushen.blur.engine.BackdropTestActivity"
             android:exported="false" />
     </application>

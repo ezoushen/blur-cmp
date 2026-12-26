@@ -19,8 +19,7 @@ import io.github.ezoushen.blur.cmp.TintOrder
  *                            The blur appearance is normalized to be consistent across different
  *                            downsample factors using 4x as the baseline.
  */
-@InternalBlurApi
-data class BlurConfig(
+internal data class BlurConfig(
     @param:FloatRange(from = 0.0)
     val radius: Float = 16f,
     @param:ColorInt
@@ -42,21 +41,6 @@ data class BlurConfig(
          * Default configuration with standard blur radius and no overlay.
          */
         val Default = BlurConfig()
-
-        /**
-         * Light blur preset - subtle frosted glass effect.
-         */
-        val Light = BlurConfig(radius = 10f, tintColor = 0x40FFFFFF)
-
-        /**
-         * Medium blur preset - balanced blur effect.
-         */
-        val Medium = BlurConfig(radius = 20f, tintColor = 0x60FFFFFF)
-
-        /**
-         * Heavy blur preset - strong blur for privacy or dramatic effect.
-         */
-        val Heavy = BlurConfig(radius = 50f, tintColor = 0x80FFFFFF.toInt())
     }
 }
 

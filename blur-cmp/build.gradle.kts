@@ -21,7 +21,6 @@ kotlin {
     androidTarget {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_11)
-            optIn.add("io.github.ezoushen.blur.InternalBlurApi")
         }
         publishLibraryVariants("release")
     }
@@ -52,7 +51,6 @@ kotlin {
             implementation(libs.androidx.appcompat)
             implementation(libs.androidx.annotation)
             implementation(libs.androidx.activity.compose)
-            implementation("androidx.graphics:graphics-core:1.0.2")
         }
 
         androidUnitTest.dependencies {
@@ -64,6 +62,8 @@ kotlin {
             implementation(libs.androidx.test.core)
             implementation(libs.androidx.test.runner)
             implementation(libs.androidx.test.ext.junit)
+            implementation(libs.androidx.compose.ui.test.junit4.android)
+            implementation(libs.androidx.compose.ui.test.manifest)
         }
 
         iosMain.dependencies {
@@ -96,6 +96,10 @@ android {
         val perfEnabled = project.findProperty("blur.perf.enabled")?.toString()?.toBoolean() ?: false
         buildConfigField("boolean", "BLUR_PERF_ENABLED", perfEnabled.toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    testOptions {
+        targetSdk = 35
     }
 
     compileOptions {

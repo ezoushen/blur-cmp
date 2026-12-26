@@ -1,8 +1,6 @@
 package io.github.ezoushen.blur
 
 import androidx.compose.ui.geometry.Offset
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * Defines how blur radius varies across a view.
@@ -27,8 +25,7 @@ import kotlin.math.sin
  * )
  * ```
  */
-@InternalBlurApi
-sealed class BlurGradient {
+internal sealed class BlurGradient {
 
     /**
      * Returns the minimum blur radius in this gradient.
@@ -172,50 +169,6 @@ sealed class BlurGradient {
             start = Offset(0.5f, startY),
             end = Offset(0.5f, endY)
         )
-
-        /**
-         * Creates a horizontal gradient blur (left to right).
-         *
-         * @param startRadius Blur radius at the left
-         * @param endRadius Blur radius at the right
-         * @param startX Start X position (0 = left, 1 = right), default 0
-         * @param endX End X position, default 1
-         */
-        fun horizontalGradient(
-            startRadius: Float,
-            endRadius: Float,
-            startX: Float = 0f,
-            endX: Float = 1f
-        ): BlurGradient = Linear(
-            startRadius = startRadius,
-            endRadius = endRadius,
-            start = Offset(startX, 0.5f),
-            end = Offset(endX, 0.5f)
-        )
-
-        /**
-         * Creates a linear gradient blur at a specified angle.
-         *
-         * @param startRadius Blur radius at the start
-         * @param endRadius Blur radius at the end
-         * @param angleDegrees Angle in degrees (0 = left-to-right, 90 = top-to-bottom)
-         */
-        fun angledGradient(
-            startRadius: Float,
-            endRadius: Float,
-            angleDegrees: Float
-        ): BlurGradient {
-            val angleRad = Math.toRadians(angleDegrees.toDouble())
-            val dx = cos(angleRad).toFloat()
-            val dy = sin(angleRad).toFloat()
-
-            // Calculate start and end points based on angle
-            // Center at 0.5, 0.5 and extend to edges
-            val start = Offset(0.5f - dx * 0.5f, 0.5f - dy * 0.5f)
-            val end = Offset(0.5f + dx * 0.5f, 0.5f + dy * 0.5f)
-
-            return Linear(startRadius, endRadius, start, end)
-        }
 
         /**
          * Creates a radial gradient blur where radius varies from [centerRadius] at

@@ -6,10 +6,12 @@
   later. They stayed sharp
 - fix: a `backdropBlur` in another window than its source, such as in a dialog over it, shows only its content instead of
   crashing the app. Use `BlurOverlay` to blur what is under a dialog
-- chore: deprecate `BlurOverlayHost` with a background, in favour of `BlurOverlay` and `contentBlur`, and on Android the
-  package `io.github.ezoushen.blur.compose`: `BlurSurface`, `VariableBlurSurface`, `Modifier.blur` and the rest of it
-- chore(android): `BlurView`, `VariableBlurView` and the classes they are made of are marked `@InternalBlurApi`. They still
-  work, with a warning, and will become internal in a later version
+- **breaking**: remove `BlurOverlayHost`. Put the background under a `BlurOverlay` in a `Box`, or blur it with `contentBlur`
+- **breaking** (Android): remove the package `io.github.ezoushen.blur.compose`: `BlurSurface`, `VariableBlurSurface`,
+  `Modifier.blur`, `blurContent` and `blurBehind`. Use `BlurOverlay`, `backdropBlur` or `contentBlur`
+- **breaking** (Android): `BlurView`, `VariableBlurView` and the classes they are made of are internal, and their XML
+  attributes are gone. The blurs that only they could use are removed: `RenderEffect`, RenderScript, the CPU blur and
+  `HardwareBuffer` capture
 - docs: say which blur to use when, and what iOS leaves out: a `BlurOverlay` there fills the window whatever its `modifier`,
   and is always live
 

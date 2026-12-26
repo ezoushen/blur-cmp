@@ -2,7 +2,6 @@ package io.github.ezoushen.blur.util
 
 import android.graphics.Bitmap
 import androidx.annotation.IntRange
-import io.github.ezoushen.blur.InternalBlurApi
 import java.util.LinkedList
 
 /**
@@ -15,8 +14,7 @@ import java.util.LinkedList
  *
  * @param maxPoolSize Maximum number of bitmaps to keep in the pool
  */
-@InternalBlurApi
-class BitmapPool(
+internal class BitmapPool(
     @param:IntRange(from = 1, to = 16)
     private val maxPoolSize: Int = 4
 ) {
@@ -99,17 +97,4 @@ class BitmapPool(
      */
     val size: Int
         get() = synchronized(lock) { pool.size }
-
-    /**
-     * Trims the pool to the specified size, recycling excess bitmaps.
-     *
-     * @param targetSize The desired pool size
-     */
-    fun trimToSize(targetSize: Int) {
-        synchronized(lock) {
-            while (pool.size > targetSize) {
-                pool.pollFirst()?.recycle()
-            }
-        }
-    }
 }

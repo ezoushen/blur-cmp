@@ -4,22 +4,15 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.os.Build
-import android.util.AttributeSet
-import android.util.TypedValue
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
-import android.view.Window
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
-import androidx.compose.ui.geometry.Offset
 import io.github.ezoushen.blur.BlurConfig
 import io.github.ezoushen.blur.BlurGradient
-import io.github.ezoushen.blur.InternalBlurApi
-import io.github.ezoushen.blur.cmp.R
 import io.github.ezoushen.blur.VariableBlurController
 import io.github.ezoushen.blur.capture.AndroidBlurFrameDispatcher
 import io.github.ezoushen.blur.capture.BackdropCapturePrefix
@@ -35,41 +28,16 @@ import io.github.ezoushen.blur.capture.DecorViewCapture
  * - Directional blur (blur increasing from top to bottom)
  * - Spotlight effect (sharp focus point with surrounding blur)
  *
- * Usage:
- * ```xml
- * <io.github.ezoushen.blur.view.VariableBlurView
- *     android:layout_width="match_parent"
- *     android:layout_height="wrap_content"
- *     app:gradientType="radial"
- *     app:startRadius="0"
- *     app:endRadius="30"
- *     app:blurTintColor="#40FFFFFF" />
- * ```
- *
- * Or programmatically:
- * ```kotlin
- * val blurView = VariableBlurView(context).apply {
- *     setBlurGradient(BlurGradient.radialGradient(centerRadius = 0f, edgeRadius = 30f))
- *     setBlurEnabled(true)
- * }
- * ```
- *
  * @see BlurGradient
  * @see BlurConfig
  */
-@InternalBlurApi
-class VariableBlurView @JvmOverloads constructor(
-    context: Context,
-    attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
-) : FrameLayout(context, attrs, defStyleAttr) {
+internal class VariableBlurView(context: Context) : FrameLayout(context) {
 
     private var blurConfig: BlurConfig = BlurConfig.Default
     private var blurGradient: BlurGradient = BlurGradient.verticalGradient(0f, 16f)
     private var isBlurEnabled: Boolean = true
     private var isLive: Boolean = true
     private var blurredView: View? = null
-    private var blurredWindow: Window? = null
     private var blurredSources: List<BackdropCaptureSource>? = null
     private var blurredPrefix: BackdropCapturePrefix? = null
 
@@ -180,9 +148,6 @@ class VariableBlurView @JvmOverloads constructor(
         // CRITICAL: Enable onDraw() for ViewGroup
         setWillNotDraw(false)
 
-        // Parse XML attributes
-        attrs?.let { parseAttributes(context, it) }
-
         // Initialize blur controller
         blurController = VariableBlurController(context, blurConfig).apply {
             setGradient(blurGradient)
@@ -193,103 +158,6 @@ class VariableBlurView @JvmOverloads constructor(
             tv.alpha = 0f
             tv.surfaceTextureListener = surfaceTextureListener
             addView(tv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        }
-    }
-
-    private fun parseAttributes(context: Context, attrs: AttributeSet) {
-        val typedArray = context.obtainStyledAttributes(attrs, R.styleable.VariableBlurView)
-
-        try {
-            // Parse gradient type
-            val gradientType = typedArray.getInt(
-                R.styleable.VariableBlurView_gradientType,
-                GRADIENT_TYPE_LINEAR
-            )
-
-            // Parse start and end radius
-            val defaultRadius = TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, 16f,
-                context.resources.displayMetrics
-            )
-            val startRadius = typedArray.getDimension(
-                R.styleable.VariableBlurView_startRadius,
-                0f
-            )
-            val endRadius = typedArray.getDimension(
-                R.styleable.VariableBlurView_endRadius,
-                defaultRadius
-            )
-
-            // Parse gradient center (for radial/sweep)
-            val centerX = typedArray.getFloat(
-                R.styleable.VariableBlurView_gradientCenterX,
-                0.5f
-            )
-            val centerY = typedArray.getFloat(
-                R.styleable.VariableBlurView_gradientCenterY,
-                0.5f
-            )
-
-            // Parse gradient radius (for radial)
-            val gradientRadius = typedArray.getFloat(
-                R.styleable.VariableBlurView_gradientRadius,
-                1f
-            )
-
-            // Parse gradient angle (for linear)
-            val angle = typedArray.getFloat(
-                R.styleable.VariableBlurView_gradientAngle,
-                90f // Default: top to bottom
-            )
-
-            // Parse downsample factor
-            val downsample = typedArray.getFloat(
-                R.styleable.VariableBlurView_blurDownsample,
-                4f
-            )
-
-            // Parse tint color (prefer blurTintColor, fall back to blurOverlayColor)
-            val tintColor = typedArray.getColor(
-                R.styleable.VariableBlurView_blurTintColor,
-                Color.TRANSPARENT
-            ).takeIf { it != Color.TRANSPARENT }
-                ?: typedArray.getColor(
-                    R.styleable.VariableBlurView_blurOverlayColor,
-                    Color.TRANSPARENT
-                ).takeIf { it != Color.TRANSPARENT }
-
-            // Parse enabled state
-            isBlurEnabled = typedArray.getBoolean(
-                R.styleable.VariableBlurView_blurEnabled,
-                true
-            )
-
-            // Parse live state
-            isLive = typedArray.getBoolean(
-                R.styleable.VariableBlurView_blurIsLive,
-                true
-            )
-
-            // Create gradient based on type
-            blurGradient = when (gradientType) {
-                GRADIENT_TYPE_LINEAR -> BlurGradient.angledGradient(startRadius, endRadius, angle)
-                GRADIENT_TYPE_RADIAL -> BlurGradient.radialGradient(
-                    centerRadius = startRadius,
-                    edgeRadius = endRadius,
-                    center = Offset(centerX, centerY),
-                    radius = gradientRadius
-                )
-                else -> BlurGradient.verticalGradient(startRadius, endRadius)
-            }
-
-            // Apply config
-            blurConfig = BlurConfig(
-                radius = endRadius, // Use max radius for config
-                tintColor = tintColor,
-                downsampleFactor = downsample
-            )
-        } finally {
-            typedArray.recycle()
         }
     }
 
@@ -306,11 +174,6 @@ class VariableBlurView @JvmOverloads constructor(
     }
 
     /**
-     * Gets the current blur gradient.
-     */
-    fun getBlurGradient(): BlurGradient = blurGradient
-
-    /**
      * Sets the blur configuration.
      *
      * @param config The blur configuration to apply.
@@ -319,34 +182,6 @@ class VariableBlurView @JvmOverloads constructor(
         if (blurConfig == config) return
         blurConfig = config
         blurController?.setConfig(config)
-        invalidate()
-    }
-
-    /**
-     * Gets the current blur configuration.
-     */
-    fun getBlurConfig(): BlurConfig = blurConfig
-
-    /**
-     * Sets the tint color with alpha.
-     *
-     * @param color The tint color including alpha (e.g., 0x80FFFFFF).
-     *              Use Color.TRANSPARENT or null for no tint.
-     */
-    fun setTintColor(color: Int?) {
-        blurConfig = blurConfig.copy(tintColor = color?.takeIf { it != Color.TRANSPARENT })
-        blurController?.setConfig(blurConfig)
-        invalidate()
-    }
-
-    /**
-     * Sets the downsample factor for performance tuning.
-     *
-     * @param factor The downsample factor (1-16). Higher = faster but lower quality.
-     */
-    fun setDownsampleFactor(factor: Float) {
-        blurConfig = blurConfig.copy(downsampleFactor = factor.coerceIn(1f, 16f))
-        blurController?.setConfig(blurConfig)
         invalidate()
     }
 
@@ -362,11 +197,6 @@ class VariableBlurView @JvmOverloads constructor(
             invalidate()
         }
     }
-
-    /**
-     * Checks if the blur effect is enabled.
-     */
-    fun isBlurEnabled(): Boolean = isBlurEnabled
 
     /**
      * Sets whether the blur updates in real-time.
@@ -462,27 +292,6 @@ class VariableBlurView @JvmOverloads constructor(
         pendingExcludedViews.clear()
     }
 
-    /**
-     * Sets the view to blur. If not set, the view will blur everything behind it.
-     *
-     * @param view The view to use as the blur source.
-     */
-    fun setBlurredView(view: View) {
-        blurredPrefix = null
-        blurredSources = null
-        blurredView = view
-        blurController?.init(this, view)
-        blurController?.setCapturePrefix(null)
-        blurController?.setCaptureSources(null)
-        invalidate()
-    }
-
-    internal fun setBlurredWindow(view: View, window: Window?) {
-        blurredWindow = window
-        setBlurredView(view)
-        blurController?.setSourceWindow(window)
-    }
-
     internal fun setBlurredWindows(sources: List<BackdropCaptureSource>?) {
         val updatedSources = sources?.takeIf { it.isNotEmpty() }
         if (blurredPrefix == null && blurredSources == updatedSources) return
@@ -492,7 +301,6 @@ class VariableBlurView @JvmOverloads constructor(
         frameLostListener?.invoke()
         blurredPrefix = null
         blurredSources = updatedSources
-        blurredWindow = null
         val source = updatedSources?.last()?.view ?: decorView ?: getActivityDecorView()
         blurredView = source
         if (source != null) blurController?.init(this, source)
@@ -509,25 +317,12 @@ class VariableBlurView @JvmOverloads constructor(
         frameLostListener?.invoke()
         blurredPrefix = prefix
         blurredSources = null
-        blurredWindow = null
         val source = prefix?.source?.view ?: decorView ?: getActivityDecorView()
         blurredView = source
         if (source != null) blurController?.init(this, source)
         blurController?.setCapturePrefix(prefix)
         invalidate()
     }
-
-    /**
-     * Updates the blur effect manually.
-     */
-    fun updateBlur() {
-        requestSingleUpdate()
-    }
-
-    /**
-     * Returns the name of the blur algorithm being used.
-     */
-    fun getAlgorithmName(): String = blurController?.getAlgorithmName() ?: "None"
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -545,7 +340,7 @@ class VariableBlurView @JvmOverloads constructor(
                 blurController?.setCapturePrefix(blurredPrefix)
             } else {
                 blurController?.setCaptureSources(blurredSources)
-                if (blurredSources == null) blurController?.setSourceWindow(blurredWindow)
+                if (blurredSources == null) blurController?.setSourceWindow(null)
             }
 
             // Forward any pending excluded views to the controller
@@ -642,10 +437,5 @@ class VariableBlurView @JvmOverloads constructor(
         }
 
         return null
-    }
-
-    companion object {
-        private const val GRADIENT_TYPE_LINEAR = 0
-        private const val GRADIENT_TYPE_RADIAL = 1
     }
 }

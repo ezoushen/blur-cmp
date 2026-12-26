@@ -314,7 +314,6 @@ before the blur, windows with a `SurfaceView`, and devices where the renderer fa
 2. **Blur**: OpenGL ES 2.0 Dual Kawase with shared downsample chain (~5ms on Pixel 9)
 3. **Output**: `glReadPixels` → `canvas.drawBitmap`, or TextureView for TBDR GPUs
 4. **Content exclusion**: overlay content hidden during capture to prevent glow artifacts
-5. **API 31+**: `RenderNodeBlurController` uses `RenderEffect` for uniform blur (zero-copy GPU path)
 
 Backdrop `BlurOverlay`s always use the custom Kawase path. Each simultaneous
 sibling or nested modal overlay owns a transparent edge-to-edge dialog and

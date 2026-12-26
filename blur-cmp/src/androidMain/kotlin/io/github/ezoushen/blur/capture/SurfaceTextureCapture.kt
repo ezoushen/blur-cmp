@@ -9,7 +9,6 @@ import android.view.Surface
 import android.view.View
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
-import io.github.ezoushen.blur.InternalBlurApi
 import io.github.ezoushen.blur.view.BlurView
 import io.github.ezoushen.blur.view.VariableBlurView
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,8 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * **Requirements:** API 26+ (lockHardwareCanvas), GL_OES_EGL_image_external
  */
 @RequiresApi(Build.VERSION_CODES.O)
-@InternalBlurApi
-class SurfaceTextureCapture {
+internal class SurfaceTextureCapture {
 
     private var surfaceTexture: SurfaceTexture? = null
     private var surface: Surface? = null

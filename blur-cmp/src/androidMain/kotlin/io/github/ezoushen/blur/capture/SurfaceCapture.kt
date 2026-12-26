@@ -11,7 +11,6 @@ import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.view.ViewTreeObserver
-import io.github.ezoushen.blur.InternalBlurApi
 import io.github.ezoushen.blur.view.BlurView
 import io.github.ezoushen.blur.view.VariableBlurView
 import java.lang.ref.WeakReference
@@ -89,10 +88,9 @@ internal class SurfaceViewPresenceTracker {
  * - SurfaceView capture requires API 24+ for reliable results
  * - Some DRM-protected content cannot be captured
  */
-@InternalBlurApi
-class SurfaceCapture internal constructor(
+internal class SurfaceCapture internal constructor(
     private val pixelCopier: SurfacePixelCopier,
-) : ContentCapture {
+) {
     constructor() : this(AndroidSurfacePixelCopier)
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -117,7 +115,7 @@ class SurfaceCapture internal constructor(
         var holderCallback: SurfaceHolder.Callback? = null
     }
 
-    override fun capture(
+    fun capture(
         blurView: View,
         sourceView: View,
         output: Bitmap,
@@ -390,7 +388,7 @@ class SurfaceCapture internal constructor(
         }
     }
 
-    override fun release() {
+    fun release() {
         surfaceFrames.forEach { (view, frame) ->
             frame.active = false
             cancelRetry(frame)
@@ -405,8 +403,6 @@ class SurfaceCapture internal constructor(
         }
         textureFrames.clear()
     }
-
-    override fun isAvailable(): Boolean = true
 
     /**
      * Checks if a view requires special surface capture.
@@ -423,13 +419,6 @@ class SurfaceCapture internal constructor(
 
         internal fun registeredCompositionOrder(surfaceView: SurfaceView): Int? {
             return registeredCompositionOrders[surfaceView]
-        }
-
-        /**
-         * Returns true if the view requires SurfaceCapture instead of standard capture.
-         */
-        fun requiresSurfaceCapture(view: View): Boolean {
-            return view is SurfaceView || view is TextureView
         }
 
         internal fun isAboveWindow(

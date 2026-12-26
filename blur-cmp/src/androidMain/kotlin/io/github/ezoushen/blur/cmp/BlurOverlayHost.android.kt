@@ -1,9 +1,6 @@
 package io.github.ezoushen.blur.cmp
 
 import android.app.Activity
-import android.graphics.BlendModeColorFilter
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.os.Build
 import android.view.Choreographer
 import android.view.SurfaceView
@@ -28,8 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
@@ -47,7 +42,7 @@ import io.github.ezoushen.blur.view.BlurView
 import io.github.ezoushen.blur.view.VariableBlurView
 
 /**
- * Android BlurOverlayHost using blur-core's native BlurView/VariableBlurView.
+ * Android [BlurOverlay] using the native BlurView/VariableBlurView.
  *
  * Rendering pipeline: capture → tint (with blend mode) → blur → render.
  *
@@ -66,12 +61,10 @@ import io.github.ezoushen.blur.view.VariableBlurView
  * - Alpha == 1.0: normal live capture.
  * - Alpha == 0.0: capture off (invisible).
  */
-@Deprecated("Put the background under a BlurOverlay in a Box, or blur it with Modifier.contentBlur, which needs Android 10. Will be removed in a later version.")
 @Composable
-actual fun BlurOverlayHost(
+internal actual fun PlatformBlurOverlay(
     state: BlurOverlayState,
     modifier: Modifier,
-    background: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val config = state.config
@@ -134,8 +127,6 @@ actual fun BlurOverlayHost(
     val capturePrefix = stackedCapturePrefix.takeIf { explicitCaptureSources == null }
 
     Box(modifier = modifier) {
-        background()
-
         // Mount the BlurView as soon as the overlay is enabled, even when
         // the radius is still zero or sub-pixel (the start of an enter
         // animation). This pays the EGL/shader/FBO cold-init cost on a
@@ -146,40 +137,8 @@ actual fun BlurOverlayHost(
         // frame — a 200–280 ms UI-thread stall that visually freezes the
         // dialog at "no blur" then snaps to "fully blurred".
         if (state.isEnabled) {
-            // Tier 1: API 31+ uniform blur (any blend mode) — only when the caller
-            // provides an explicit background composable. BlurOverlay passes
-            // background = {} (empty) because it blurs the DecorView behind it,
-            // which requires the Kawase capture pipeline. RenderEffect can only blur
-            // the composable's OWN content, not what's behind it.
-            //
-            // We detect "has background" by checking if background is NOT the
-            // empty lambda singleton that BlurOverlay passes. Since Kotlin lambda
-            // identity is unreliable, we use a marker: BlurOverlay always passes
-            // the same empty lambda reference stored in EmptyBackground.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                config.gradient == null &&
-                background !== EmptyBackground
-            ) {
-                SideEffect {
-                    backdropLayer.captureView = null
-                    backdropLayer.isReady = true
-                    state.isReady = true
-                }
-                RenderEffectBlurOverlay(state, background)
-                ContentOverlay(
-                    blurView = null,
-                    backdropStack = backdropStack,
-                    content = content,
-                )
-                return@Box
-            }
-
             val gradient = config.gradient
-            val isBackdropMode = background === EmptyBackground
-            val pipelineStrategy = if (
-                backdropStack != null ||
-                (isBackdropMode && explicitCaptureSources != null)
-            ) {
+            val pipelineStrategy = if (backdropStack != null || explicitCaptureSources != null) {
                 BlurPipelineStrategy.LEGACY
             } else {
                 BlurPipelineStrategy.AUTO
@@ -198,9 +157,7 @@ actual fun BlurOverlayHost(
             val backdropView: View = if (gradient != null) {
                 val blurView = remember {
                     VariableBlurView(context).apply {
-                        if (isBackdropMode) {
-                            setBackdropCapture(capturePrefix, explicitCaptureSources)
-                        }
+                        setBackdropCapture(capturePrefix, explicitCaptureSources)
                         setBlurEnabled(lowerReadiness == null)
                         setIsLive(false)
                     }
@@ -241,9 +198,7 @@ actual fun BlurOverlayHost(
                     }
                 }
                 SideEffect {
-                    if (isBackdropMode) {
-                        blurView.setBackdropCapture(capturePrefix, explicitCaptureSources)
-                    }
+                    blurView.setBackdropCapture(capturePrefix, explicitCaptureSources)
                 }
 
                 AndroidView(
@@ -283,20 +238,15 @@ actual fun BlurOverlayHost(
 
                 blurView
             } else if (
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && BackdropRenderers.available && isBackdropMode &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && BackdropRenderers.available &&
                 backdropRoots.isNotEmpty() && !config.tintsBeforeBlur &&
                 !rememberHasSurfaceView(backdropRoots, above = contentContainer)
             ) {
                 asyncBackdrop(state, androidBlurConfig, backdropRoots, backdropLayer, lowerReadiness)
             } else {
                 val blurView = remember {
-                    // Backdrop blur captures the DecorView every frame. The
-                    // RenderNode path's syncAndDraw blocks the main thread for
-                    // seconds on complex hierarchies — use Kawase instead.
-                    (if (isBackdropMode) BlurView.kawase(context) else BlurView(context)).apply {
-                        if (isBackdropMode) {
-                            setBackdropCapture(capturePrefix, explicitCaptureSources)
-                        }
+                    BlurView(context).apply {
+                        setBackdropCapture(capturePrefix, explicitCaptureSources)
                         setBlurEnabled(lowerReadiness == null)
                         setIsLive(false)
                     }
@@ -334,9 +284,7 @@ actual fun BlurOverlayHost(
                     }
                 }
                 SideEffect {
-                    if (isBackdropMode) {
-                        blurView.setBackdropCapture(capturePrefix, explicitCaptureSources)
-                    }
+                    blurView.setBackdropCapture(capturePrefix, explicitCaptureSources)
                 }
 
                 AndroidView(
@@ -373,7 +321,7 @@ actual fun BlurOverlayHost(
 
                 blurView
             }
-            if (isBackdropMode && !config.isLive) {
+            if (!config.isLive) {
                 RecaptureWhenATextureFirstDraws(state, backdropRoots, above = contentContainer, backdropView)
             }
             ContentOverlay(
@@ -575,79 +523,6 @@ private fun VariableBlurView.setBackdropCapture(
     sources: List<BackdropCaptureSource>?,
 ) {
     if (prefix != null) setBlurredPrefix(prefix) else setBlurredWindows(sources)
-}
-
-/**
- * API 31+ blur overlay using RenderEffect on graphicsLayer.
- *
- * Eliminates all CPU-GPU roundtrips: no software capture, no OpenGL, no readback.
- * The background composable is rendered inside a graphicsLayer with a
- * RenderEffect that preserves the Kawase pipeline order:
- *
- * - POST_BLUR tint: applied AFTER blur via createChainEffect(tint, blur)
- * - PRE_BLUR tint: the color filter of a layer inside, so it is part of what is
- *   blurred. Chained to the blur it would tint the empty outside too, which the
- *   blur draws in at the edges.
- * - No tint: blur only.
- *
- * background() is invoked here AND as an unblurred sibling at the Box root.
- * When alpha=1, only the blurred version is visible. When alpha=0, the blurred
- * layer is invisible and the sharp background shows through.
- */
-@RequiresApi(Build.VERSION_CODES.S)
-@Composable
-private fun RenderEffectBlurOverlay(
-    state: BlurOverlayState,
-    background: @Composable () -> Unit,
-) {
-    val config = state.config
-    val blurRenderEffect = remember(config) {
-        val radius = config.radius
-        if (radius > 0f) {
-            buildBlurRenderEffect(
-                radius * config.downsampleFactor,
-                config,
-            )?.asComposeRenderEffect()
-        } else {
-            null
-        }
-    }
-    val preBlurTint = config.tintColor
-        ?.takeIf { blurRenderEffect != null && config.tintOrder == TintOrder.PRE_BLUR }
-        ?.let { ColorFilter.tint(it, config.tintBlendMode.toComposeBlendMode()) }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                renderEffect = blurRenderEffect
-                alpha = state.alpha
-            }
-            .then(if (preBlurTint == null) Modifier else Modifier.graphicsLayer { colorFilter = preBlurTint })
-    ) {
-        background()
-    }
-}
-
-/**
- * - POST_BLUR: blur first, then tint on top → result = tint(blur(source))
- * - No tint, or PRE_BLUR, whose tint is in the source already: blur only
- */
-@RequiresApi(Build.VERSION_CODES.S)
-private fun buildBlurRenderEffect(radius: Float, config: BlurOverlayConfig): RenderEffect? {
-    val blurEffect = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
-
-    val hasTint = config.tintColorValue != 0L
-    if (!hasTint || config.tintOrder == TintOrder.PRE_BLUR) return blurEffect
-
-    val tintArgb = config.tintColorValue.toInt()
-    val blendMode = AndroidBlendModeMapper.toAndroidBlendMode(config.tintBlendMode)
-        ?: return blurEffect // fallback: no tint if blend mode unavailable
-
-    val tintEffect = RenderEffect.createColorFilterEffect(
-        BlendModeColorFilter(tintArgb, blendMode)
-    )
-
-    return RenderEffect.createChainEffect(tintEffect, blurEffect)
 }
 
 @Composable

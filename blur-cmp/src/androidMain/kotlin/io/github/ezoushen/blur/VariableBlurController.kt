@@ -46,8 +46,7 @@ import io.github.ezoushen.blur.util.BitmapPool
  * @see BlurGradient
  * @see VariableOpenGLBlur
  */
-@InternalBlurApi
-class VariableBlurController(
+internal class VariableBlurController(
     private val context: Context,
     private var config: BlurConfig = BlurConfig.Default
 ) {
@@ -121,11 +120,6 @@ class VariableBlurController(
     }
 
     /**
-     * Gets the current blur gradient.
-     */
-    fun getGradient(): BlurGradient? = gradient
-
-    /**
      * Updates the blur configuration.
      *
      * @param config New configuration to apply
@@ -149,21 +143,6 @@ class VariableBlurController(
             this.config = config
             syncSurfaceViewPresence()
         }
-    }
-
-    /**
-     * Returns the current blur configuration.
-     */
-    fun getConfig(): BlurConfig = config
-
-    /**
-     * Marks the blur as needing update.
-     *
-     * Call this when the content behind the blur view has changed.
-     */
-    fun invalidate() {
-        configDirty = true
-        contentDirty = true
     }
 
     fun markContentDirty() {
@@ -373,8 +352,7 @@ class VariableBlurController(
         algorithm.setExternalInputEnabled(false)
 
         val tc0 = if (BlurPerfMonitor.enabled) System.nanoTime() else 0L
-        val useDirectFrame = !algorithm.canModifyBitmap() &&
-            (config.tintOrder != TintOrder.PRE_BLUR || config.tintColor == null)
+        val useDirectFrame = config.tintOrder != TintOrder.PRE_BLUR || config.tintColor == null
         val preparedPrefixResult = if (useDirectFrame) {
             capture.capturePreparedPrefixForBlur(view, scaledWidth, scaledHeight)
         } else {
@@ -574,9 +552,4 @@ class VariableBlurController(
             surfaceTextureCapture?.release()
         }
     }
-
-    /**
-     * Returns the name of the blur algorithm being used.
-     */
-    fun getAlgorithmName(): String = algorithm.getName()
 }

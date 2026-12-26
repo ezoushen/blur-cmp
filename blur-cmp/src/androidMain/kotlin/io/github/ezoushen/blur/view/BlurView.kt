@@ -4,26 +4,17 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.SurfaceTexture
-import android.os.Build
-import android.util.AttributeSet
-import android.util.TypedValue
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
-import android.view.Window
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
-import androidx.annotation.ChecksSdkIntAtLeast
 import io.github.ezoushen.blur.BlurConfig
 import io.github.ezoushen.blur.BlurController
-import io.github.ezoushen.blur.InternalBlurApi
-import io.github.ezoushen.blur.RenderNodeBlurController
 import io.github.ezoushen.blur.capture.AndroidBlurFrameDispatcher
 import io.github.ezoushen.blur.capture.BackdropCapturePrefix
 import io.github.ezoushen.blur.capture.BackdropCaptureSource
-import io.github.ezoushen.blur.cmp.R
 import io.github.ezoushen.blur.capture.DecorViewCapture
 
 /**
@@ -34,65 +25,18 @@ import io.github.ezoushen.blur.capture.DecorViewCapture
  * It's designed to work with any View hierarchy and supports both static and
  * dynamic content.
  *
- * Usage:
- * ```xml
- * <io.github.ezoushen.blur.view.BlurView
- *     android:layout_width="match_parent"
- *     android:layout_height="wrap_content"
- *     app:blurRadius="16dp"
- *     app:blurTintColor="#80FFFFFF" />
- * ```
- *
- * Or programmatically:
- * ```kotlin
- * val blurView = BlurView(context).apply {
- *     setBlurConfig(BlurConfig(radius = 16f, tintColor = 0x80FFFFFF.toInt()))
- *     setBlurEnabled(true)
- * }
- * ```
- *
  * @see BlurConfig
  */
-@InternalBlurApi
-class BlurView private constructor(
-    context: Context,
-    attrs: AttributeSet?,
-    defStyleAttr: Int,
-    private val useRenderNode: Boolean,
-) : FrameLayout(context, attrs, defStyleAttr) {
-
-    @JvmOverloads
-    constructor(
-        context: Context,
-        attrs: AttributeSet? = null,
-        defStyleAttr: Int = 0,
-    ) : this(context, attrs, defStyleAttr, Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+internal class BlurView(context: Context) : FrameLayout(context) {
 
     private var blurConfig: BlurConfig = BlurConfig.Default
     private var isBlurEnabled: Boolean = true
     private var isLive: Boolean = true
     private var blurredView: View? = null
-    private var blurredWindow: Window? = null
     private var blurredSources: List<BackdropCaptureSource>? = null
     private var blurredPrefix: BackdropCapturePrefix? = null
 
     private var blurController: BlurController? = null
-    private var renderNodeController: RenderNodeBlurController? = null
-
-    companion object {
-        /**
-         * Creates a BlurView that uses the Kawase/OpenGL pipeline regardless
-         * of API level. For backdrop blur where the RenderNode path's
-         * `syncAndDraw` blocks the main thread on complex view hierarchies.
-         */
-        fun kawase(context: Context): BlurView =
-            BlurView(context, null, 0, useRenderNode = false)
-    }
-
-    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
-    private fun canUseRenderNode(): Boolean =
-        useRenderNode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
     private var decorView: View? = null
 
     // For tracking rendering state to prevent infinite recursion
@@ -142,15 +86,8 @@ class BlurView private constructor(
     private val drawListener = ViewTreeObserver.OnDrawListener {
         if (
             isBlurEnabled &&
-            (canUseRenderNode() || blurController?.hasPendingWindowCopy() != true) &&
-            (
-                !hasFirstFrame ||
-                    if (canUseRenderNode()) {
-                        renderNodeController?.hasPendingDirty() == true
-                    } else {
-                        blurController?.hasPendingDirty() == true
-                    }
-            )
+            blurController?.hasPendingWindowCopy() != true &&
+            (!hasFirstFrame || blurController?.hasPendingDirty() == true)
         ) {
             scheduleBlurUpdate()
         }
@@ -160,15 +97,9 @@ class BlurView private constructor(
         blurUpdatePosted = false
         if (!isAttachedToWindow || !isBlurEnabled) return@Runnable
 
-        val updated = if (canUseRenderNode()) {
-            renderNodeController?.update() == true
-        } else {
-            blurController?.update() == true
-        }
+        val updated = blurController?.update() == true
         if (updated) {
-            if (canUseRenderNode()) {
-                onFirstFrameAvailable()
-            } else if (blurController?.hasOutputSurface() == true) {
+            if (blurController?.hasOutputSurface() == true) {
                 hasRenderedToOutputSurface = true
             } else {
                 onFirstFrameAvailable()
@@ -187,14 +118,10 @@ class BlurView private constructor(
     private val liveFrameClient: () -> Boolean = {
         if (!shouldUpdateLive()) {
             false
-        } else if (!canUseRenderNode() && blurController?.hasPendingWindowCopy() == true) {
+        } else if (blurController?.hasPendingWindowCopy() == true) {
             true
         } else {
-            if (canUseRenderNode()) {
-                renderNodeController?.invalidate()
-            } else {
-                blurController?.markContentDirty()
-            }
+            blurController?.markContentDirty()
             invalidate()
             true
         }
@@ -217,82 +144,22 @@ class BlurView private constructor(
         // We need onDraw() to draw the blurred content
         setWillNotDraw(false)
 
-        // Parse XML attributes
-        attrs?.let { parseAttributes(context, it) }
-
         // Initialize blur controller
-        if (canUseRenderNode()) {
-            renderNodeController = RenderNodeBlurController()
-        } else {
-            blurController = BlurController(context, blurConfig)
-            // TextureView output eliminates glReadPixels (~8ms on PowerVR/Mediatek GPUs).
-            // Produces harmless FrameEvents log warnings (non-HWUI EGL consumer).
-            blurTextureView = TextureView(context).also { tv ->
-                tv.isOpaque = false
-                tv.surfaceTextureListener = surfaceTextureListener
-                // Hide the TextureView's first paint until the GL pipeline
-                // has rendered a frame to its `SurfaceTexture`. Before that
-                // first frame lands the underlying surface is opaque on
-                // some devices (Adreno / Mali), which reads as a black
-                // flash on cold mount of a backdrop blur. Keep the view
-                // visible with alpha zero so Android consumes the first
-                // surface frame and calls `onSurfaceTextureUpdated`.
-                tv.alpha = 0f
-                addView(tv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            }
-        }
-    }
-
-    private fun parseAttributes(context: Context, attrs: AttributeSet) {
-        val typedArray = context.obtainStyledAttributes(attrs, R.styleable.BlurView)
-
-        try {
-            // Parse blur radius
-            val defaultRadius = TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, 16f,
-                context.resources.displayMetrics
-            )
-            val radius = typedArray.getDimension(
-                R.styleable.BlurView_blurRadius,
-                defaultRadius
-            )
-
-            // Parse downsample factor
-            val downsample = typedArray.getFloat(
-                R.styleable.BlurView_blurDownsample,
-                4f
-            )
-
-            // Parse tint color (prefer blurTintColor, fall back to blurOverlayColor)
-            val tintColor = typedArray.getColor(
-                R.styleable.BlurView_blurTintColor,
-                Color.TRANSPARENT
-            ).takeIf { it != Color.TRANSPARENT }
-                ?: typedArray.getColor(
-                    R.styleable.BlurView_blurOverlayColor,
-                    Color.TRANSPARENT
-                ).takeIf { it != Color.TRANSPARENT }
-
-            // Parse enabled state
-            isBlurEnabled = typedArray.getBoolean(
-                R.styleable.BlurView_blurEnabled,
-                true
-            )
-
-            // Parse live state
-            isLive = typedArray.getBoolean(
-                R.styleable.BlurView_blurIsLive,
-                true
-            )
-
-            // Apply parsed config
-            blurConfig = BlurConfig(
-                radius = radius,
-                tintColor = tintColor,
-                downsampleFactor = downsample
-            )
-        } finally {
-            typedArray.recycle()
+        blurController = BlurController(context, blurConfig)
+        // TextureView output eliminates glReadPixels (~8ms on PowerVR/Mediatek GPUs).
+        // Produces harmless FrameEvents log warnings (non-HWUI EGL consumer).
+        blurTextureView = TextureView(context).also { tv ->
+            tv.isOpaque = false
+            tv.surfaceTextureListener = surfaceTextureListener
+            // Hide the TextureView's first paint until the GL pipeline
+            // has rendered a frame to its `SurfaceTexture`. Before that
+            // first frame lands the underlying surface is opaque on
+            // some devices (Adreno / Mali), which reads as a black
+            // flash on cold mount of a backdrop blur. Keep the view
+            // visible with alpha zero so Android consumes the first
+            // surface frame and calls `onSurfaceTextureUpdated`.
+            tv.alpha = 0f
+            addView(tv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
     }
 
@@ -304,64 +171,7 @@ class BlurView private constructor(
     fun setBlurConfig(config: BlurConfig) {
         if (blurConfig == config) return
         blurConfig = config
-        if (canUseRenderNode()) {
-            renderNodeController?.setConfig(config)
-        } else {
-            blurController?.setConfig(config)
-        }
-        invalidate()
-    }
-
-    /**
-     * Gets the current blur configuration.
-     *
-     * @return The current blur configuration.
-     */
-    fun getBlurConfig(): BlurConfig = blurConfig
-
-    /**
-     * Sets the blur radius.
-     *
-     * @param radius The blur radius in pixels (0-25).
-     */
-    fun setBlurRadius(radius: Float) {
-        blurConfig = blurConfig.copy(radius = radius.coerceIn(0f, 25f))
-        if (canUseRenderNode()) {
-            renderNodeController?.setConfig(blurConfig)
-        } else {
-            blurController?.setConfig(blurConfig)
-        }
-        invalidate()
-    }
-
-    /**
-     * Sets the tint color with alpha.
-     *
-     * @param color The tint color including alpha (e.g., 0x80FFFFFF).
-     *              Use Color.TRANSPARENT or null for no tint.
-     */
-    fun setTintColor(color: Int?) {
-        blurConfig = blurConfig.copy(tintColor = color?.takeIf { it != Color.TRANSPARENT })
-        if (canUseRenderNode()) {
-            renderNodeController?.setConfig(blurConfig)
-        } else {
-            blurController?.setConfig(blurConfig)
-        }
-        invalidate()
-    }
-
-    /**
-     * Sets the downsample factor for performance tuning.
-     *
-     * @param factor The downsample factor (1-16). Higher = faster but lower quality.
-     */
-    fun setDownsampleFactor(factor: Float) {
-        blurConfig = blurConfig.copy(downsampleFactor = factor.coerceIn(1f, 16f))
-        if (canUseRenderNode()) {
-            renderNodeController?.setConfig(blurConfig)
-        } else {
-            blurController?.setConfig(blurConfig)
-        }
+        blurController?.setConfig(config)
         invalidate()
     }
 
@@ -379,15 +189,8 @@ class BlurView private constructor(
     }
 
     /**
-     * Checks if the blur effect is enabled.
-     *
-     * @return True if blur is enabled, false otherwise.
-     */
-    fun isBlurEnabled(): Boolean = isBlurEnabled
-
-    /**
      * Listener notified the first time a blur frame has been rendered to
-     * the GL output surface (TextureView path) or the RenderNode. Hosts
+     * the GL output surface (TextureView path). Hosts
      * use this to gate the visibility of any compose layer wrapping the
      * BlurView until the cold-mount path has populated the GL surface —
      * before that point a backdrop-blur view paints opaque on some
@@ -436,9 +239,6 @@ class BlurView private constructor(
             isLive = live
             if (live) {
                 blurController?.markContentDirty()
-                if (canUseRenderNode()) {
-                    renderNodeController?.invalidate()
-                }
                 invalidate()
             }
             updateLiveFrameRegistration()
@@ -474,9 +274,6 @@ class BlurView private constructor(
 
     internal fun requestCaptureDelivery() {
         blurController?.markContentDirty()
-        if (canUseRenderNode()) {
-            renderNodeController?.invalidate()
-        }
         invalidate()
     }
 
@@ -490,15 +287,11 @@ class BlurView private constructor(
      * drawn sharp on top of the blur).
      */
     fun addExcludedView(view: View) {
-        if (canUseRenderNode()) {
-            renderNodeController?.addExcludedView(view)
+        val controller = blurController
+        if (controller != null) {
+            controller.addExcludedView(view)
         } else {
-            val controller = blurController
-            if (controller != null) {
-                controller.addExcludedView(view)
-            } else {
-                pendingExcludedViews.add(view)
-            }
+            pendingExcludedViews.add(view)
         }
     }
 
@@ -507,11 +300,7 @@ class BlurView private constructor(
      */
     fun removeExcludedView(view: View) {
         pendingExcludedViews.remove(view)
-        if (canUseRenderNode()) {
-            renderNodeController?.removeExcludedView(view)
-        } else {
-            blurController?.removeExcludedView(view)
-        }
+        blurController?.removeExcludedView(view)
     }
 
     private fun flushPendingExcludedViews() {
@@ -520,31 +309,6 @@ class BlurView private constructor(
             controller.addExcludedView(view)
         }
         pendingExcludedViews.clear()
-    }
-
-    /**
-     * Sets the view to blur. If not set, the view will blur everything behind it.
-     *
-     * @param view The view to use as the blur source.
-     */
-    fun setBlurredView(view: View) {
-        blurredPrefix = null
-        blurredSources = null
-        blurredView = view
-        if (canUseRenderNode()) {
-            renderNodeController?.init(this, view)
-        } else {
-            blurController?.init(this, view)
-            blurController?.setCapturePrefix(null)
-            blurController?.setCaptureSources(null)
-        }
-        invalidate()
-    }
-
-    internal fun setBlurredWindow(view: View, window: Window?) {
-        blurredWindow = window
-        setBlurredView(view)
-        blurController?.setSourceWindow(window)
     }
 
     internal fun setBlurredWindows(sources: List<BackdropCaptureSource>?) {
@@ -556,7 +320,6 @@ class BlurView private constructor(
         frameLostListener?.invoke()
         blurredPrefix = null
         blurredSources = updatedSources
-        blurredWindow = null
         val source = updatedSources?.last()?.view ?: decorView ?: getActivityDecorView()
         blurredView = source
         if (source != null) blurController?.init(this, source)
@@ -573,28 +336,11 @@ class BlurView private constructor(
         frameLostListener?.invoke()
         blurredPrefix = prefix
         blurredSources = null
-        blurredWindow = null
         val source = prefix?.source?.view ?: decorView ?: getActivityDecorView()
         blurredView = source
         if (source != null) blurController?.init(this, source)
         blurController?.setCapturePrefix(prefix)
         invalidate()
-    }
-
-    /**
-     * Updates the blur effect. Call this when the content behind the view changes
-     * and real-time updates are disabled for performance reasons.
-     */
-    fun updateBlur() {
-        requestSingleUpdate()
-    }
-
-    /**
-     * Returns the name of the blur algorithm being used.
-     */
-    fun getAlgorithmName(): String {
-        if (canUseRenderNode()) return renderNodeController?.getAlgorithmName() ?: "None"
-        return blurController?.getAlgorithmName() ?: "None"
     }
 
     override fun onAttachedToWindow() {
@@ -606,25 +352,15 @@ class BlurView private constructor(
         // Initialize blur controller with source view
         val source = blurredView ?: decorView
         if (source != null) {
-            if (canUseRenderNode()) {
-                renderNodeController?.setConfig(blurConfig)
-                renderNodeController?.init(this, source)
-                // Forward pending excluded views
-                for (view in pendingExcludedViews) {
-                    renderNodeController?.addExcludedView(view)
-                }
-                pendingExcludedViews.clear()
+            blurController?.setConfig(blurConfig)
+            blurController?.init(this, source)
+            if (blurredPrefix != null) {
+                blurController?.setCapturePrefix(blurredPrefix)
             } else {
-                blurController?.setConfig(blurConfig)
-                blurController?.init(this, source)
-                if (blurredPrefix != null) {
-                    blurController?.setCapturePrefix(blurredPrefix)
-                } else {
-                    blurController?.setCaptureSources(blurredSources)
-                    if (blurredSources == null) blurController?.setSourceWindow(blurredWindow)
-                }
-                flushPendingExcludedViews()
+                blurController?.setCaptureSources(blurredSources)
+                if (blurredSources == null) blurController?.setSourceWindow(null)
             }
+            flushPendingExcludedViews()
 
             // Capture after this window has drawn so Compose and View display
             // lists contain the current frame. Capturing from pre-draw can
@@ -636,7 +372,6 @@ class BlurView private constructor(
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
-        if (canUseRenderNode() && renderNodeController?.isCapturing() == true) return
         isAggregatedVisible = isVisible
         updateLiveFrameRegistration()
     }
@@ -656,33 +391,21 @@ class BlurView private constructor(
         blurSurface?.release()
         blurSurface = null
 
-        if (canUseRenderNode()) {
-            renderNodeController?.release()
-        } else {
-            blurController?.release()
-        }
+        blurController?.release()
 
         super.onDetachedFromWindow()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (canUseRenderNode()) {
-            renderNodeController?.invalidate()
-        } else {
-            blurController?.markContentDirty()
-        }
+        blurController?.markContentDirty()
     }
 
     override fun draw(canvas: Canvas) {
         // Skip drawing during capture to prevent recursion.
         // Using return instead of throw to avoid corrupting Compose's RenderNode
         // recording state when BlurView is hosted inside a Compose render tree.
-        if (canUseRenderNode()) {
-            if (renderNodeController?.isCapturing() == true) return
-        } else {
-            if (blurController?.isCapturing() == true) return
-        }
+        if (blurController?.isCapturing() == true) return
 
         if (isRendering) {
             // Skip draw if we're already rendering (shouldn't happen)
@@ -696,9 +419,7 @@ class BlurView private constructor(
         if (isBlurEnabled && !isInEditMode) {
             isRendering = true
             try {
-                if (canUseRenderNode()) {
-                    renderNodeController?.draw(canvas)
-                } else if (blurController?.hasOutputSurface() != true) {
+                if (blurController?.hasOutputSurface() != true) {
                     // Only draw via canvas when TextureView output is not active.
                     // When TextureView is connected, the blur result is displayed
                     // via eglSwapBuffers directly to the TextureView surface.

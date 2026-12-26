@@ -9,8 +9,6 @@ import android.os.Build
 import android.view.SurfaceView
 import android.view.View
 import android.view.Window
-import io.github.ezoushen.blur.algorithm.BlurAlgorithm
-import io.github.ezoushen.blur.algorithm.BlurAlgorithmFactory
 import io.github.ezoushen.blur.algorithm.OpenGLBlur
 import io.github.ezoushen.blur.capture.BackdropCapturePrefix
 import io.github.ezoushen.blur.capture.BackdropCaptureSource
@@ -44,8 +42,7 @@ import io.github.ezoushen.blur.util.BitmapPool
  * controller.release()
  * ```
  */
-@InternalBlurApi
-class BlurController(
+internal class BlurController(
     private val context: Context,
     private var config: BlurConfig = BlurConfig.Default
 ) {
@@ -64,7 +61,7 @@ class BlurController(
     }
 
     private val bitmapPool = BitmapPool(maxPoolSize = 4)
-    private val algorithm: BlurAlgorithm = BlurAlgorithmFactory.create(context)
+    private val algorithm = OpenGLBlur(context.applicationContext)
     private val capture = DecorViewCapture()
 
     // SurfaceTexture capture for zero-copy API 26-28 path
@@ -135,21 +132,6 @@ class BlurController(
         }
     }
 
-    /**
-     * Returns the current blur configuration.
-     */
-    fun getConfig(): BlurConfig = config
-
-    /**
-     * Marks the blur as needing update.
-     *
-     * Call this when the content behind the blur view has changed.
-     */
-    fun invalidate() {
-        configDirty = true
-        contentDirty = true
-    }
-
     fun markContentDirty() {
         contentDirty = true
     }
@@ -214,11 +196,10 @@ class BlurController(
     }
 
     fun setOutputSurface(surface: android.view.Surface?, width: Int = 0, height: Int = 0) {
-        (algorithm as? OpenGLBlur)?.setSurface(surface, width, height)
+        algorithm.setSurface(surface, width, height)
     }
 
-    fun hasOutputSurface(): Boolean =
-        (algorithm as? OpenGLBlur)?.hasOutputSurface() == true
+    fun hasOutputSurface(): Boolean = algorithm.hasOutputSurface()
 
     /**
      * Resolves the pipeline strategy based on config and device capabilities.
@@ -234,10 +215,6 @@ class BlurController(
      *   hardware canvas instead of CPU-software-rasterizing into a
      *   bitmap, so `sourceView.draw(canvas)` is ~3 ms cheaper per
      *   frame on the cold path.
-     * - EGL_IMAGE was *slower* than LEGACY at 4x downsample
-     *   (~1 ms per-frame `eglCreateImageFromHardwareBuffer` lifecycle
-     *   exceeds the ~0.3 ms bitmap-copy + texImage2D crossing). Not
-     *   selected by AUTO.
      * - LEGACY is the safe fallback when neither preconditions hold:
      *   `Surface.lockHardwareCanvas` requires API 26+, and the OES
      *   path requires `GL_OES_EGL_image_external` plus a successfully
@@ -250,11 +227,8 @@ class BlurController(
         val requested = config.pipelineStrategy
         val resolved = when (requested) {
             BlurPipelineStrategy.AUTO -> {
-                val glBlur = algorithm as? OpenGLBlur
                 val canUseSurfaceTexture =
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                        glBlur != null &&
-                        glBlur.supportsExternalInput()
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && algorithm.supportsExternalInput()
                 if (canUseSurfaceTexture) {
                     BlurPipelineStrategy.SURFACE_TEXTURE
                 } else {
@@ -356,7 +330,7 @@ class BlurController(
         val strategy = resolveStrategy()
         if (strategy != BlurPipelineStrategy.SURFACE_TEXTURE) {
             releaseSurfaceTextureCapture()
-            (algorithm as? OpenGLBlur)?.setExternalInputEnabled(false)
+            algorithm.setExternalInputEnabled(false)
         }
 
         val t0 = if (BlurPerfMonitor.enabled) System.nanoTime() else 0L
@@ -402,10 +376,9 @@ class BlurController(
         scaledWidth: Int, scaledHeight: Int,
         scaledRadius: Float, effectiveDownsample: Float
     ): Boolean {
-        (algorithm as? OpenGLBlur)?.setExternalInputEnabled(false)
+        algorithm.setExternalInputEnabled(false)
 
-        val useDirectFrame = !algorithm.canModifyBitmap() &&
-            (config.tintOrder != TintOrder.PRE_BLUR || config.tintColor == null)
+        val useDirectFrame = config.tintOrder != TintOrder.PRE_BLUR || config.tintColor == null
         val preparedPrefixResult = if (useDirectFrame) {
             capture.capturePreparedPrefixForBlur(view, scaledWidth, scaledHeight)
         } else {
@@ -465,9 +438,6 @@ class BlurController(
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius, effectiveDownsample)
 
-        val glBlur = algorithm as? OpenGLBlur
-            ?: return updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius, effectiveDownsample)
-
         // Initialize SurfaceTextureCapture if needed
         var stCapture = surfaceTextureCapture
         if (stCapture == null) {
@@ -480,7 +450,7 @@ class BlurController(
         }
 
         // Get or create the external OES texture
-        val externalTexId = glBlur.getExternalInputTextureId()
+        val externalTexId = algorithm.getExternalInputTextureId()
         if (externalTexId == 0) return updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius, effectiveDownsample)
 
         // Initialize SurfaceTexture with the GL texture
@@ -499,7 +469,7 @@ class BlurController(
         }
 
         // Blur with external OES input
-        glBlur.setExternalInputEnabled(true)
+        algorithm.setExternalInputEnabled(true)
         val dummyBitmap = obtainCaptureBitmap(scaledWidth, scaledHeight) ?: return false
         blurredBitmap = algorithm.blur(dummyBitmap, scaledRadius)
         directCaptureFrame?.close()
@@ -604,9 +574,4 @@ class BlurController(
             surfaceTextureCapture?.release()
         }
     }
-
-    /**
-     * Returns the name of the blur algorithm being used.
-     */
-    fun getAlgorithmName(): String = algorithm.getName()
 }

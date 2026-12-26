@@ -21,7 +21,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import androidx.annotation.RequiresApi
-import io.github.ezoushen.blur.InternalBlurApi
 import io.github.ezoushen.blur.view.BlurView
 import io.github.ezoushen.blur.view.VariableBlurView
 import java.util.IdentityHashMap
@@ -35,8 +34,7 @@ internal data class BackdropCaptureSource(
 /**
  * Captures view content by drawing the DecorView to a scaled bitmap.
  */
-@InternalBlurApi
-class DecorViewCapture : ContentCapture {
+internal class DecorViewCapture {
 
     private val sourceLocation = IntArray(2)
     private val sourceWindowLocation = IntArray(2)
@@ -193,7 +191,7 @@ class DecorViewCapture : ContentCapture {
     internal fun takeDeliveryNeedsRefresh(): Boolean =
         deliveryNeedsRefresh.also { deliveryNeedsRefresh = false }
 
-    override fun capture(
+    fun capture(
         blurView: View,
         sourceView: View,
         output: Bitmap,
@@ -1186,7 +1184,7 @@ class DecorViewCapture : ContentCapture {
                 this[it].pixelCopyCoordinator === other[it].pixelCopyCoordinator
         }
 
-    override fun release() {
+    fun release() {
         surfaceCapture.release()
         surfaceViewTrackers.values.forEach(SurfaceViewPresenceTracker::release)
         surfaceViewTrackers.clear()
@@ -1200,8 +1198,6 @@ class DecorViewCapture : ContentCapture {
         sourceWindow = null
         captureSources = null
     }
-
-    override fun isAvailable(): Boolean = true
 
     private class CapturedTextureDrawable(
         private val bitmap: Bitmap,

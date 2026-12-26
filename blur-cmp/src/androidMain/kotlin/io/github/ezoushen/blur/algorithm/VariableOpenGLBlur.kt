@@ -2,7 +2,6 @@ package io.github.ezoushen.blur.algorithm
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.hardware.HardwareBuffer
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
@@ -10,16 +9,11 @@ import android.opengl.EGLDisplay
 import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
-import android.os.Build
-import androidx.annotation.RequiresApi
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.createBitmap
-import androidx.opengl.EGLExt
-import androidx.opengl.EGLImageKHR
 import android.util.Log
 import io.github.ezoushen.blur.BlurGradient
 import io.github.ezoushen.blur.BlurPerfMonitor
-import io.github.ezoushen.blur.InternalBlurApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -46,8 +40,7 @@ import kotlin.math.ln
  *
  * Supported API: 24+ (minSdk)
  */
-@InternalBlurApi
-class VariableOpenGLBlur : BlurAlgorithm {
+internal class VariableOpenGLBlur {
 
     private var eglDisplay: EGLDisplay? = null
     private var eglContext: EGLContext? = null
@@ -97,10 +90,6 @@ class VariableOpenGLBlur : BlurAlgorithm {
     private var compStopPositionLocs = IntArray(MAX_STOPS) { -1 }
     private var compStopRadiiLocs = IntArray(MAX_STOPS) { -1 }
 
-    // EGLImage zero-copy input (API 29+)
-    private var inputTexture = 0
-    private var currentEglImage: EGLImageKHR? = null
-
     // External OES texture for SurfaceTexture input (API 26+)
     private var externalInputTexture = 0
     private var externalInputEnabled = false
@@ -122,7 +111,6 @@ class VariableOpenGLBlur : BlurAlgorithm {
     private var lastWidth = 0
     private var lastHeight = 0
     private var isInitialized = false
-    private var hasEglImage = false
     private var hasExternalOes = false
 
     private var currentGradient: BlurGradient? = null
@@ -171,7 +159,7 @@ class VariableOpenGLBlur : BlurAlgorithm {
         }
     }
 
-    override fun prepare(context: Context, width: Int, height: Int, radius: Float): Boolean {
+    fun prepare(context: Context, width: Int, height: Int, radius: Float): Boolean {
         if (width <= 0 || height <= 0) return false
 
         try {
@@ -209,7 +197,7 @@ class VariableOpenGLBlur : BlurAlgorithm {
         }
     }
 
-    override fun blur(input: Bitmap, radius: Float): Bitmap {
+    fun blur(input: Bitmap, radius: Float): Bitmap {
         val output = outputBitmap ?: return input
         val gradient = currentGradient ?: return input
 
@@ -254,14 +242,11 @@ class VariableOpenGLBlur : BlurAlgorithm {
             // Upload input to level 0: zero-copy if available, else legacy texImage2D
             val perf = BlurPerfMonitor.enabled
             val t0 = if (perf) System.nanoTime() else 0L
-            val hasEglImageInput = inputTexture != 0 && currentEglImage != null
             val hasExternalInput =
                 externalInputEnabled &&
                     externalInputTexture != 0 &&
                     downsampleExternalProgram != 0
-            if (hasEglImageInput) {
-                blitTexture(inputTexture, pyramidFramebuffers!![0], lastWidth, lastHeight)
-            } else if (hasExternalInput) {
+            if (hasExternalInput) {
                 blitExternalTexture(externalInputTexture, pyramidFramebuffers!![0], lastWidth, lastHeight)
             } else {
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pyramidTextures!![0])
@@ -528,52 +513,6 @@ class VariableOpenGLBlur : BlurAlgorithm {
     }
 
 
-    /**
-     * Imports a HardwareBuffer as a GL texture via EGLImage (zero-copy, API 29+).
-     */
-    @RequiresApi(Build.VERSION_CODES.Q)
-    fun setInputFromHardwareBuffer(hwBuffer: HardwareBuffer): Boolean {
-        val display = eglDisplay ?: return false
-
-        // Adreno workaround: destroy old EGLImage BEFORE texture operations
-        destroyCurrentEglImage()
-
-        try {
-            val image = EGLExt.eglCreateImageFromHardwareBuffer(display, hwBuffer)
-                ?: return false
-
-            if (inputTexture == 0) {
-                val texArray = IntArray(1)
-                GLES20.glGenTextures(1, texArray, 0)
-                inputTexture = texArray[0]
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, inputTexture)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-            } else {
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, inputTexture)
-            }
-
-            EGLExt.glEGLImageTargetTexture2DOES(GLES20.GL_TEXTURE_2D, image)
-            currentEglImage = image
-            return true
-        } catch (e: Exception) {
-            return false
-        }
-    }
-
-    private fun destroyCurrentEglImage() {
-        val image = currentEglImage ?: return
-        val display = eglDisplay ?: return
-        try {
-            EGLExt.eglDestroyImageKHR(display, image)
-        } catch (_: Exception) {}
-        currentEglImage = null
-    }
-
-    fun hasEglImageSupport(): Boolean = isInitialized && hasEglImage
-
     fun hasExternalOesSupport(): Boolean = isInitialized && hasExternalOes
 
     fun getExternalInputTextureId(): Int {
@@ -712,7 +651,6 @@ class VariableOpenGLBlur : BlurAlgorithm {
 
     private fun cacheExtensionSupport() {
         val extensions = GLES20.glGetString(GLES20.GL_EXTENSIONS) ?: ""
-        hasEglImage = extensions.contains("GL_OES_EGL_image")
         hasExternalOes = extensions.contains("GL_OES_EGL_image_external")
     }
 
@@ -934,20 +872,12 @@ class VariableOpenGLBlur : BlurAlgorithm {
         }
     }
 
-    override fun release() {
+    fun release() {
         if (isInitialized) {
             makeCurrent()
 
-            // Destroy EGLImage before texture deletion (Adreno workaround)
-            destroyCurrentEglImage()
-
             releaseFramebuffers()
 
-            // Delete zero-copy input textures
-            if (inputTexture != 0) {
-                GLES20.glDeleteTextures(1, intArrayOf(inputTexture), 0)
-                inputTexture = 0
-            }
             if (externalInputTexture != 0) {
                 GLES20.glDeleteTextures(1, intArrayOf(externalInputTexture), 0)
                 externalInputTexture = 0
@@ -999,11 +929,6 @@ class VariableOpenGLBlur : BlurAlgorithm {
         lastHeight = 0
         isInitialized = false
     }
-
-    override fun canModifyBitmap(): Boolean = false
-    override fun getSupportedBitmapConfig(): Bitmap.Config = Bitmap.Config.ARGB_8888
-    override fun isAvailable(): Boolean = true
-    override fun getName(): String = "OpenGL Variable Blur"
 
     companion object {
         private const val TAG = "VariableOpenGLBlur"

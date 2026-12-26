@@ -4,50 +4,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
 /**
- * A composable that blurs its [background] and renders [content] sharply on top.
- *
- * Architecture per platform:
- * - **iOS**: Compose([background]) → UIKitView(CABackdropLayer) → Compose([content])
- *   The CABackdropLayer captures the Metal-rendered background and applies real-time blur.
- * - **Android**: Compose([background] + RenderEffect blur) → Compose([content])
- *   GPU-accelerated blur via graphicsLayer RenderEffect (API 31+).
- *
- * @param state Controls blur configuration at runtime. Create via [rememberBlurOverlayState].
- * @param modifier Modifier applied to the outer container.
- * @param background Composable to blur (e.g., animated scene, image, video).
- * @param content Composable drawn sharp on top of the blurred background (e.g., controls, text).
- */
-@Deprecated("Put the background under a BlurOverlay in a Box, or blur it with Modifier.contentBlur, which needs Android 10. Will be removed in a later version.")
-@Composable
-expect fun BlurOverlayHost(
-    state: BlurOverlayState,
-    modifier: Modifier,
-    background: @Composable () -> Unit,
-    content: @Composable () -> Unit,
-)
-
-/**
- * Overload with default [Modifier] for convenience.
- */
-@Deprecated("Put the background under a BlurOverlay in a Box, or blur it with Modifier.contentBlur, which needs Android 10. Will be removed in a later version.")
-@Suppress("DEPRECATION")
-@Composable
-fun BlurOverlayHost(
-    state: BlurOverlayState,
-    background: @Composable () -> Unit,
-    content: @Composable () -> Unit,
-) = BlurOverlayHost(state = state, modifier = Modifier, background = background, content = content)
-
-/**
  * A composable that blurs whatever is behind it and renders [content] sharply on top.
- *
- * Unlike [BlurOverlayHost], this does not manage its own background. It acts as a
- * true backdrop blur — place it on top of any content in the view hierarchy, and it
- * blurs whatever happens to be behind it.
  *
  * Architecture per platform:
  * - **Android**: the custom Kawase pipeline captures everything drawn below the
- *   BlurView in its source hierarchy. Each simultaneous sibling or nested
+ *   overlay in its source hierarchy. Each simultaneous sibling or nested
  *   modal overlay composites every lower window from the Activity upward.
  * - **iOS**: CABackdropLayer captures live window content below it at the GPU compositor level.
  *
@@ -61,20 +22,6 @@ fun BlurOverlayHost(
  *     }
  * }
  * ```
- *
- * @param state Controls blur configuration at runtime. Create via [rememberBlurOverlayState].
- * @param modifier Modifier applied to the blur overlay container.
- * @param content Composable drawn sharp on top of the blur effect.
- */
-/**
- * Sentinel for detecting backdrop-blur mode (BlurOverlay) vs explicit-background mode
- * (BlurOverlayHost). On Android, RenderEffect can only blur the composable's own content,
- * not what's behind it, so backdrop-blur must use the DecorView capture pipeline.
- */
-internal val EmptyBackground: @Composable () -> Unit = {}
-
-/**
- * Backdrop blur overlay.
  *
  * When [onDismissRequest] is `null` the overlay renders inline in the
  * current Compose tree — the caller is responsible for hosting it in a
@@ -90,10 +37,11 @@ internal val EmptyBackground: @Composable () -> Unit = {}
  * presentation (menu, sheet, fullscreen blur backdrop); omit it when the
  * overlay is composed inline as one element of a larger compose tree.
  *
+ * @param state Controls blur configuration at runtime. Create via [rememberBlurOverlayState].
  * @param modifier Places the overlay on Android. On iOS the blur always fills the window, above everything else in it, and
  * so does [content], unless a [BlurOverlayPlatformContext] names the window. To blur a part of a screen, use [backdropBlur].
+ * @param content Composable drawn sharp on top of the blur effect.
  */
-@Suppress("DEPRECATION")
 @Composable
 fun BlurOverlay(
     state: BlurOverlayState,
@@ -103,19 +51,16 @@ fun BlurOverlay(
 ) {
     if (onDismissRequest != null) {
         BackdropBlurDialog(onDismissRequest = onDismissRequest) {
-            BlurOverlayHost(
-                state = state,
-                modifier = modifier,
-                background = EmptyBackground,
-                content = content,
-            )
+            PlatformBlurOverlay(state, modifier, content)
         }
     } else {
-        BlurOverlayHost(
-            state = state,
-            modifier = modifier,
-            background = EmptyBackground,
-            content = content,
-        )
+        PlatformBlurOverlay(state, modifier, content)
     }
 }
+
+@Composable
+internal expect fun PlatformBlurOverlay(
+    state: BlurOverlayState,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+)

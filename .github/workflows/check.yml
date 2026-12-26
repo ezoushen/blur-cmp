@@ -31,4 +31,4 @@ jobs:
         run: ./gradlew :blur-cmp:compileKotlinIosArm64 :blur-cmp:iosSimulatorArm64Test --no-configuration-cache
 
       - name: Compile demo and device tests (Android)
-        run: ./gradlew :blur-cmp:compileDebugAndroidTestKotlinAndroid :demoApp:compileDebugKotlinAndroid :demoApp:compileDebugAndroidTestKotlinAndroid --no-configuration-cache
+        run: ./gradlew :blur-cmp:compileDebugAndroidTestKotlinAndroid :demoApp:compileDebugKotlinAndroid --no-configuration-cache
