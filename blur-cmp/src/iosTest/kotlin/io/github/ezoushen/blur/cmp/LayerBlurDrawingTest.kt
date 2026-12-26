@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.Picture
@@ -200,6 +202,22 @@ class LayerBlurDrawingTest {
     }
 
     @Test
+    fun aBackdropBlurInADialogOverItsSourceShowsOnlyItsContent() {
+        // The dialog fades in.
+        val picture = render(frames = 60) {
+            val state = rememberBackdropBlurState()
+            Box(Modifier.fillMaxSize().backdropBlurSource(state).background(Color.Red))
+            Dialog(onDismissRequest = {}, DialogProperties(usePlatformDefaultWidth = false, scrimColor = Color.Transparent)) {
+                Box(Modifier.size(200.dp).backdropBlur(state, 20.dp, tint = Color.White)) {
+                    Box(Modifier.size(100.dp, 200.dp).background(Color.Blue))
+                }
+            }
+        }
+        assertColor(Color.Blue, picture.at(50, 100))
+        assertColor(Color.Red, picture.at(150, 100))
+    }
+
+    @Test
     fun backdropOutlivesEitherOfTwoSourcesThatOverlap() {
         for (leaving in 0..1) {
             val shown = mutableStateOf(setOf(leaving))
@@ -365,11 +383,11 @@ class LayerBlurDrawingTest {
         )
     }
 
-    private fun render(content: @Composable () -> Unit): Bitmap {
+    private fun render(frames: Int = 2, content: @Composable () -> Unit): Bitmap {
         val scene = ImageComposeScene(200, 200, content = content)
         try {
-            scene.picture(0)
-            return scene.picture(1)
+            repeat(frames - 1) { scene.picture(it) }
+            return scene.picture(frames - 1)
         } finally {
             scene.close()
         }

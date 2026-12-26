@@ -11,6 +11,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -182,6 +184,8 @@ internal class BackdropBlurNode(
     var tintBlendMode: BlurBlendMode,
 ) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
     private var here: LayoutCoordinates? = null
+
+    /** Unspecified for a source in another window: nothing says when to draw its picture again there. */
     private var sourceOffset by mutableStateOf(Offset.Zero)
     private var painter: BackdropBlurPainter? = null
 
@@ -210,12 +214,13 @@ internal class BackdropBlurNode(
     fun onSourceMoved() {
         val from = state.source?.coordinates?.takeIf { it.isAttached } ?: return
         val to = here?.takeIf { it.isAttached } ?: return
-        sourceOffset = to.localPositionOf(from, Offset.Zero)
+        val sameWindow = to.findRootCoordinates() == from.findRootCoordinates()
+        sourceOffset = if (sameWindow) to.localPositionOf(from, Offset.Zero) else Offset.Unspecified
     }
 
     override fun ContentDrawScope.draw() {
         val picture = state.source?.picture
-        if (picture != null && !hasNoArea) {
+        if (picture != null && sourceOffset.isSpecified && !hasNoArea) {
             val painter = painter ?: BackdropBlurPainter(requireGraphicsContext()).also { painter = it }
             painter.draw(this, blurSigma(radius.toPx()), gradient, background, tint, tintBlendMode.toComposeBlendMode()) {
                 translate(sourceOffset.x, sourceOffset.y) { drawLayer(picture) }
