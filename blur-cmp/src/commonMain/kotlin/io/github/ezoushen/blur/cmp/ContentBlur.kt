@@ -141,7 +141,8 @@ internal class ContentBlurPainter(private val graphicsContext: GraphicsContext) 
             val taps = taps ?: TapBlur(graphicsContext).also { taps = it }
             taps.record(this, full, step.sigma, clip) { drawLayer(content) }
         }
-        val strength = if (tint.isSpecified) tint.alpha * progress.coerceIn(0f, 1f) else 0f
+        val asked = if (tint.isSpecified) tint.alpha * progress.coerceIn(0f, 1f) else 0f
+        val strength = if (asked < FAINTEST_TINT) 0f else asked
         // Costs no layer of its own. A blend does: it has to be kept off what the picture leaves see-through.
         val filter = if (strength > 0f && tintBlendMode == BlendMode.SrcOver) {
             ColorFilter.tint(tint.copy(alpha = strength), BlendMode.SrcAtop)
@@ -226,3 +227,6 @@ internal fun contentBlurStep(progress: Float, radiusPx: Float, reduce: Boolean =
 
 private val CONTENT_SCALES = floatArrayOf(0.25f, 0.5f, 1f)
 private const val SIGMAS_IN_KERNEL = 3f
+
+/** One step of an 8-bit alpha. Skia has no colour filter for a tint that rounds to nothing, and Compose fails on iOS. */
+private const val FAINTEST_TINT = 1f / 255
