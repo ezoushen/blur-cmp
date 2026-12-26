@@ -46,7 +46,7 @@ docs: update performance numbers for Pixel 9
 
 ## Development Setup
 
-- **Kotlin**: 2.3.20+
+- **Kotlin**: 2.4.20
 - **JDK**: 17
 - **Android Studio**: Latest stable (for Android emulator)
 - **Xcode**: 15+ (for iOS simulator)

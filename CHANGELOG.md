@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- chore: move to Compose Multiplatform 1.13.0 and Kotlin 2.4.20. Apps now need Compose Multiplatform 1.13.0, Kotlin 2.4.0,
+  and on Android the Android Gradle Plugin 9.1.0 and `compileSdk` 37.1
+
 ## [0.13.1] — 2026-12-26
 
 - fix(android): a `backdropBlur` or `contentBlur` within another one no longer freezes the app on Android 10 and 11. A single
