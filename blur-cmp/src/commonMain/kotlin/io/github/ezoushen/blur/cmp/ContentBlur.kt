@@ -108,12 +108,12 @@ internal class ContentBlurPainter(private val graphicsContext: GraphicsContext) 
     private val content = graphicsContext.createGraphicsLayer()
     private val blurred = graphicsContext.createGraphicsLayer()
     private val mix = graphicsContext.createGraphicsLayer()
-    private var taps: TapBlur? = null
+    private var shifts: ShiftBlur? = null
     private var tinted: TintLayers? = null
 
     fun release() {
         listOf(content, blurred, mix).forEach(graphicsContext::releaseGraphicsLayer)
-        taps?.release()
+        shifts?.release()
         tinted?.release()
     }
 
@@ -138,8 +138,8 @@ internal class ContentBlurPainter(private val graphicsContext: GraphicsContext) 
         val blurred = if (hasBlurEffect) {
             blurred.apply { recordBlurred(scope, full, step.sigma, step.scale, clip) { drawLayer(content) } }
         } else {
-            val taps = taps ?: TapBlur(graphicsContext).also { taps = it }
-            taps.record(this, full, step.sigma, clip) { drawLayer(content) }
+            val shifts = shifts ?: ShiftBlur(graphicsContext).also { shifts = it }
+            shifts.record(this, full, step.sigma, clip) { drawLayer(content) }
         }
         val asked = if (tint.isSpecified) tint.alpha * progress.coerceIn(0f, 1f) else 0f
         val strength = if (asked < FAINTEST_TINT) 0f else asked

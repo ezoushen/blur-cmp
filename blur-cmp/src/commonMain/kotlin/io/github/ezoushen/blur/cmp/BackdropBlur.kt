@@ -237,8 +237,8 @@ internal class BackdropBlurNode(
 internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext) {
     private val layers = mutableListOf<GraphicsLayer>()
     private val copies = HalvedCopies(graphicsContext)
-    private var evenTaps: TapBlur? = null
-    private val taps = mutableListOf<TapBlur>()
+    private var evenShifts: ShiftBlur? = null
+    private val shifts = mutableListOf<ShiftBlur>()
     private val masks = LastValue<List<Brush>>()
     private val tintBrush = LastValue<Brush>()
 
@@ -246,9 +246,9 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         layers.forEach(graphicsContext::releaseGraphicsLayer)
         layers.clear()
         copies.release()
-        evenTaps?.release()
-        taps.forEach(TapBlur::release)
-        taps.clear()
+        evenShifts?.release()
+        shifts.forEach(ShiftBlur::release)
+        shifts.clear()
     }
 
     fun draw(
@@ -283,8 +283,8 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
             val blurred = if (hasBlurEffect) {
                 layer(0).apply { recordBlurred(this@drawBlurred, area, sigma, levels.single().scale, clip = true, source) }
             } else {
-                val taps = evenTaps ?: TapBlur(graphicsContext).also { evenTaps = it }
-                taps.record(this, area, sigma, clip = true, source)
+                val shifts = evenShifts ?: ShiftBlur(graphicsContext).also { evenShifts = it }
+                shifts.record(this, area, sigma, clip = true, source)
             }
             return stretched(from = blurred.size) { drawLayer(blurred) }
         }
@@ -303,8 +303,8 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
             }
         }
         if (blursReducedCopies) {
-            val smallest = if (hasBlurEffect) halvings(levels.first().scale) else tapHalvings(sigma)
-            copies.record(this, area, 0..smallest, exact = !hasBlurEffect, source)
+            val steps = if (hasBlurEffect) null else ShiftSteps(sigma)
+            copies.record(this, area, 0..(steps?.copied ?: halvings(levels.first().scale)), evenFor = steps?.halvings, source)
         }
         levels.forEachIndexed { i, level ->
             val share = layer(2 * i + 1)
@@ -316,7 +316,7 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
                     val blurred = if (hasBlurEffect) {
                         layer(2 * i + 2).also { it.recordBlurred(this, area, level.sigma, level.scale, clip = true, picture) }
                     } else {
-                        taps(i).record(this, copies, level.sigma, clip = true)
+                        shifts(i).record(this, copies, level.sigma, clip = true)
                     }
                     stretched(from = blurred.size) { drawLayer(blurred) }
                 } else {
@@ -353,9 +353,9 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         return layers[index]
     }
 
-    private fun taps(index: Int): TapBlur {
-        while (taps.size <= index) taps += TapBlur(graphicsContext, THREE_PASSES)
-        return taps[index]
+    private fun shifts(index: Int): ShiftBlur {
+        while (shifts.size <= index) shifts += ShiftBlur(graphicsContext)
+        return shifts[index]
     }
 }
 

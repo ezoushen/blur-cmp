@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- fix(android): a `backdropBlur` or `contentBlur` within another one no longer freezes the app on Android 10 and 11. A single
+  one over a screen with many layers no longer makes it miss frames there either. Both began with 0.12.0
+
 ## [0.13.0] — 2026-12-26
 
 - fix(android): a `BlurOverlay` in the same window as a `SurfaceView` also blurs the `TextureView`s in it, on Android 8 and
