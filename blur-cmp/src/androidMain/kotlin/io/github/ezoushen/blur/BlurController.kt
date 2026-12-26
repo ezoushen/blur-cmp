@@ -204,8 +204,7 @@ internal class BlurController(
      * Resolves the pipeline strategy based on config and device capabilities.
      * Caches the result to avoid repeated GL extension queries.
      *
-     * AUTO selection (verified against blur-cmp's own benchmarks in
-     * `docs/performance-analysis.md`):
+     * AUTO selection (timings measured in March 2026):
      *
      * - SURFACE_TEXTURE wins everywhere it's available: capture cost
      *   drops 40% (2.99 ms -> 1.78 ms on Pixel 9), upload cost drops
