@@ -82,6 +82,10 @@ class DecorViewCapture : ContentCapture {
     private var windowCopyEpoch: WindowPixelCopyCoordinator.Epoch? = null
     private var windowCoordinatorCleanup: (() -> Unit)? = null
 
+    internal fun interface SurfacesAround {
+        fun draw(canvas: Canvas, drawHierarchy: () -> Unit)
+    }
+
     private data class SurfaceLayer(
         val target: View,
         val bitmap: Bitmap,
@@ -350,17 +354,50 @@ class DecorViewCapture : ContentCapture {
             for ((view, originalAlpha) in dimmedViews) {
                 view.alpha = originalAlpha
             }
-            surfaceCapture.retainViews(activeSurfaceViews)
-            val bitmapIterator = surfaceBitmaps.entries.iterator()
-            while (bitmapIterator.hasNext()) {
-                val entry = bitmapIterator.next()
-                if (entry.key !in activeSurfaceViews) {
-                    val bitmap = entry.value
-                    bitmapIterator.remove()
-                    retireSurfaceBitmap(bitmap)
-                }
-            }
+            retainSurfaces(activeSurfaceViews)
             isCapturing = false
+        }
+    }
+
+    private fun retainSurfaces(views: Set<View>) {
+        surfaceCapture.retainViews(views)
+        val bitmapIterator = surfaceBitmaps.entries.iterator()
+        while (bitmapIterator.hasNext()) {
+            val entry = bitmapIterator.next()
+            if (entry.key !in views) {
+                val bitmap = entry.value
+                bitmapIterator.remove()
+                retireSurfaceBitmap(bitmap)
+            }
+        }
+    }
+
+    /**
+     * Draws a hierarchy together with the SurfaceViews in it, of which it only has the holes they show through. Null
+     * while one of them has no picture yet; [blurView] is then invalidated once it does.
+     */
+    internal fun surfacesAround(blurView: View, sourceView: View, scaleX: Float, scaleY: Float): SurfacesAround? {
+        blurView.getLocationOnScreen(blurViewLocation)
+        retainSurfaceSources(listOf(BackdropCaptureSource(sourceView, null)))
+        val active = mutableSetOf<View>()
+        val (layers, ready) = captureSurfaceChildren(
+            blurView = blurView,
+            sourceView = sourceView,
+            scaleX = scaleX,
+            scaleY = scaleY,
+            includeTextureViews = false,
+            activeSurfaceViews = active,
+        )
+        retainSurfaces(active)
+        if (!ready) return null
+        val (above, beneath) = layers.partition { it.aboveWindow }
+        return SurfacesAround { canvas, drawHierarchy ->
+            for (layer in beneath) drawSurfaceLayer(canvas, layer, sourceView, scaleX, scaleY)
+            // In a layer of its own, as the holes would go through the pictures beneath too.
+            val saved = canvas.saveLayer(null, null)
+            drawHierarchy()
+            canvas.restoreToCount(saved)
+            for (layer in above) drawSurfaceLayer(canvas, layer, sourceView, scaleX, scaleY)
         }
     }
 

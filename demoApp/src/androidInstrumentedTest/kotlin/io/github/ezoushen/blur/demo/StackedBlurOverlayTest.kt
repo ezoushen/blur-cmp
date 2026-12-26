@@ -26,6 +26,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.ComposeView
@@ -493,7 +494,7 @@ class StackedBlurOverlayTest {
     }
 
     @Test
-    fun autoStrategyDoesNotRescanStableHierarchy() {
+    fun surfaceViewsAreNotSearchedForAgainInAStableHierarchy() {
         launchEmptyActivity().use { scenario ->
             scenario.onActivity { activity ->
                 val source = object : FrameLayout(activity) {
@@ -515,17 +516,21 @@ class StackedBlurOverlayTest {
                     controller.javaClass
                         .getMethod("init", View::class.java, View::class.java)
                         .invoke(controller, View(activity), source)
-                    val resolveStrategy = controller.javaClass
-                        .getDeclaredMethod("resolveStrategy")
+                    val presence = controller.javaClass
+                        .getDeclaredField("surfaceViewPresence")
                         .apply { isAccessible = true }
+                        .get(controller)
+                    val containsSurfaceView = {
+                        presence.javaClass.getMethod("containsSurfaceView").invoke(presence) as Boolean
+                    }
 
-                    resolveStrategy.invoke(controller)
+                    assertFalse(containsSurfaceView())
                     val readsAfterFirstResolution = source.childReads
-                    repeat(3) { resolveStrategy.invoke(controller) }
+                    repeat(3) { containsSurfaceView() }
 
                     assertTrue(
                         source.childReads == readsAfterFirstResolution,
-                        "AUTO strategy must cache SurfaceView presence until the hierarchy changes; " +
+                        "SurfaceView presence must be cached until the hierarchy changes; " +
                             "reads grew from $readsAfterFirstResolution to ${source.childReads}",
                     )
 
@@ -533,19 +538,19 @@ class StackedBlurOverlayTest {
                     source.addView(surfaceView)
                     source.viewTreeObserver.dispatchOnGlobalLayout()
                     val readsBeforeInsertionScan = source.childReads
-                    assertTrue(resolveStrategy.invoke(controller) == BlurPipelineStrategy.LEGACY)
+                    assertTrue(containsSurfaceView())
                     assertTrue(
                         source.childReads > readsBeforeInsertionScan,
-                        "AUTO strategy must rescan after a hierarchy change",
+                        "The hierarchy must be searched again after a change",
                     )
 
                     source.removeView(surfaceView)
                     source.viewTreeObserver.dispatchOnGlobalLayout()
                     val readsBeforeRemovalScan = source.childReads
-                    resolveStrategy.invoke(controller)
+                    assertFalse(containsSurfaceView())
                     assertTrue(
                         source.childReads > readsBeforeRemovalScan,
-                        "AUTO strategy must rescan after SurfaceView removal",
+                        "The hierarchy must be searched again after SurfaceView removal",
                     )
                     controller.javaClass.getMethod("release").invoke(controller)
                     source.childReads = 0
@@ -3706,6 +3711,52 @@ class StackedBlurOverlayTest {
                 AndroidColor.blue(behind) > 200 && AndroidColor.red(behind) < 50,
                 "the overlay kept what was above it, #${behind.toUInt().toString(16)}",
             )
+        }
+    }
+
+    @Test
+    fun liveOverlayBlursWhatIsNextToASurfaceView() =
+        assertAllNextToASurfaceIsBlurred(BlurOverlayConfig(radius = 12f, isLive = true))
+
+    @Test
+    fun staticOverlayBlursWhatIsNextToASurfaceView() =
+        assertAllNextToASurfaceIsBlurred(BlurOverlayConfig(radius = 12f, isLive = false))
+
+    @Test
+    fun gradientOverlayBlursWhatIsNextToASurfaceView() = assertAllNextToASurfaceIsBlurred(
+        BlurOverlayConfig(
+            radius = 12f,
+            gradient = BlurGradientType.verticalTopToBottom(startIntensity = 1f, endIntensity = 1f),
+            isLive = false,
+        ),
+    )
+
+    private fun assertAllNextToASurfaceIsBlurred(config: BlurOverlayConfig) {
+        val surfaceReady = AtomicBoolean()
+
+        launchEmptyActivity().useWithLiveBlur { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    Box(Modifier.fillMaxSize().background(Color.Blue)) {
+                        DelayedTexture(Modifier.offset(x = 32.dp, y = 96.dp).size(160.dp), onReady = ::drawTextureEdgeMarker)
+                        EdgeMarker(Modifier.offset(x = 32.dp, y = 280.dp).size(160.dp))
+                        // Unclipped, a SurfaceView clears all of the window on Android 10 and 11, with or without a blur.
+                        SolidSurface(
+                            Modifier.offset(x = 32.dp, y = 464.dp).size(160.dp).clipToBounds(),
+                            AndroidColor.WHITE,
+                            initialDraw = ::drawSurfaceEdgeMarker,
+                            onReady = { surfaceReady.set(true) },
+                        )
+                    }
+                    BlurOverlay(state = rememberBlurOverlayState(config), modifier = Modifier.fillMaxSize()) {}
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 10_000) { surfaceReady.get() }
+
+            val middles = mapOf("TextureView" to 176, "Compose content" to 360, "SurfaceView" to 544)
+            val seen = runCatching { awaitScreenshot { shot -> middles.values.all { isSoftenedEdge(shot, it) } } }
+                .getOrElse { takeScreenshot() }
+            for ((name, yDp) in middles) assertSoftenedEdge(seen, yDp, context = name)
         }
     }
 

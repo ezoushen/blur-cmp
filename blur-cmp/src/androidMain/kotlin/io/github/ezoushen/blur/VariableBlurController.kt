@@ -239,11 +239,6 @@ class VariableBlurController(
      * Resolves the pipeline strategy based on config and device capabilities.
      */
     private fun resolveStrategy(): BlurPipelineStrategy {
-        if (config.pipelineStrategy == BlurPipelineStrategy.AUTO &&
-            surfaceViewPresence.containsSurfaceView()
-        ) {
-            return BlurPipelineStrategy.LEGACY
-        }
         resolvedStrategy?.let { return it }
 
         val requested = config.pipelineStrategy
@@ -457,11 +452,12 @@ class VariableBlurController(
         stCapture.init(externalTexId, scaledWidth, scaledHeight)
 
         val tc0 = if (BlurPerfMonitor.enabled) System.nanoTime() else 0L
+        stCapture.surfacesAround = if (surfaceViewPresence.containsSurfaceView()) capture::surfacesAround else null
         if (!stCapture.capture(
             view, source, scaledWidth, scaledHeight,
             if (config.tintOrder == TintOrder.PRE_BLUR) configuredTintPaint() else null,
         )) {
-            if (stCapture.isFirstFramePending()) return false
+            if (stCapture.isFirstFramePending() || stCapture.isWaitingForSurfaces) return false
             return updateLegacy(view, source, scaledWidth, scaledHeight, scaledMaxRadius, effectiveDownsample)
         }
 

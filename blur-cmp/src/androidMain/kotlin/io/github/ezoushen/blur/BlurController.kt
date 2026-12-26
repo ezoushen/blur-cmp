@@ -244,11 +244,6 @@ class BlurController(
      *   `supportsExternalInput()` returning false.
      */
     private fun resolveStrategy(): BlurPipelineStrategy {
-        if (config.pipelineStrategy == BlurPipelineStrategy.AUTO &&
-            surfaceViewPresence.containsSurfaceView()
-        ) {
-            return BlurPipelineStrategy.LEGACY
-        }
         resolvedStrategy?.let { return it }
 
         val requested = config.pipelineStrategy
@@ -493,11 +488,12 @@ class BlurController(
         // Forward excluded views
         // Note: excluded views are managed separately per capture instance
 
+        stCapture.surfacesAround = if (surfaceViewPresence.containsSurfaceView()) capture::surfacesAround else null
         if (!stCapture.capture(
             view, source, scaledWidth, scaledHeight,
             if (config.tintOrder == TintOrder.PRE_BLUR) configuredTintPaint() else null,
         )) {
-            if (stCapture.isFirstFramePending()) return false
+            if (stCapture.isFirstFramePending() || stCapture.isWaitingForSurfaces) return false
             return updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius, effectiveDownsample)
         }
 

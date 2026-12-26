@@ -40,6 +40,11 @@ class SurfaceTextureCapture {
     private val producerFrameAvailable = AtomicBoolean(false)
     private val firstFramePending = AtomicBoolean(false)
 
+    /** Finds what to draw around a source with SurfaceViews; null for a source without any. */
+    internal var surfacesAround: ((View, View, Float, Float) -> DecorViewCapture.SurfacesAround?)? = null
+    internal var isWaitingForSurfaces = false
+        private set
+
     @Volatile
     private var isCapturing = false
 
@@ -154,21 +159,28 @@ class SurfaceTextureCapture {
             val offsetX = blurViewLocation[0] - sourceLocation[0]
             val offsetY = blurViewLocation[1] - sourceLocation[1]
 
+            // Keep the producer buffer stable while the blur radius changes the
+            // processing resolution. Resizing a SurfaceTexture with an older frame
+            // queued makes that frame sample with the next size's geometry.
+            val scaleX = lastWidth.toFloat() / blurView.width
+            val scaleY = lastHeight.toFloat() / blurView.height
+            val surfaces = surfacesAround?.let { it(blurView, sourceView, scaleX, scaleY) }
+            isWaitingForSurfaces = surfacesAround != null && surfaces == null
+            if (isWaitingForSurfaces) return false
+
             // Lock hardware canvas for GPU-accelerated drawing
             val canvas = surf.lockHardwareCanvas()
             try {
                 canvas.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
 
-                // Keep the producer buffer stable while the blur radius changes the
-                // processing resolution. Resizing a SurfaceTexture with an older frame
-                // queued makes that frame sample with the next size's geometry.
-                val scaleX = lastWidth.toFloat() / blurView.width
-                val scaleY = lastHeight.toFloat() / blurView.height
-                val saved = canvas.save()
-                canvas.scale(scaleX, scaleY)
-                canvas.translate(-offsetX.toFloat(), -offsetY.toFloat())
-                sourceView.draw(canvas)
-                canvas.restoreToCount(saved)
+                val drawSource = {
+                    val saved = canvas.save()
+                    canvas.scale(scaleX, scaleY)
+                    canvas.translate(-offsetX.toFloat(), -offsetY.toFloat())
+                    sourceView.draw(canvas)
+                    canvas.restoreToCount(saved)
+                }
+                if (surfaces == null) drawSource() else surfaces.draw(canvas, drawSource)
                 if (tint != null) canvas.drawRect(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), tint)
             } finally {
                 queuedRequestVersion = requestVersion
@@ -231,6 +243,7 @@ class SurfaceTextureCapture {
         textureId = 0
         lastWidth = 0
         lastHeight = 0
+        isWaitingForSurfaces = false
         queuedRequestVersion = Long.MIN_VALUE
         producerFrameAvailable.set(false)
         firstFramePending.set(false)
