@@ -177,6 +177,11 @@ The update runs after the window has drawn, so that a capture holds the current 
   └────────────────────────────────────────────────────┘
 ```
 
+**Overlays over other windows.** Drawing a window never includes the windows behind it, and Android has no public API
+that returns the finished screen without asking the user. So an overlay over other windows captures each of them and
+puts them together in their order. The path in Section 2.0 draws them; this one copies them with `PixelCopy`, and overlays
+with the same bounds share the copies. Secure and DRM-protected content cannot be captured on either path.
+
 ### 2.3 Dual Kawase Blur Detail
 
 ```

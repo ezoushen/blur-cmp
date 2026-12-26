@@ -2,8 +2,12 @@
 
 ## [Unreleased]
 
+## [0.14.0] — 2026-12-26
+
 - chore: move to Compose Multiplatform 1.13.0 and Kotlin 2.4.20. Apps now need Compose Multiplatform 1.13.0, Kotlin 2.4.0,
   and on Android the Android Gradle Plugin 9.1.0 and `compileSdk` 37.1
+- **breaking** (Android): the library no longer brings `androidx.appcompat` along, which it does not use. An app that gets
+  it only through blur-cmp has to add it to its own dependencies
 
 ## [0.13.1] — 2026-12-26
 
