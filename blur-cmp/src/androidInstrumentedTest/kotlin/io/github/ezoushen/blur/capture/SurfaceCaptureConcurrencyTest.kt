@@ -38,12 +38,12 @@ class SurfaceCaptureConcurrencyTest {
             val output = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
 
             try {
-                assertFalse(capture.capture(blurView, surfaceView, output, 1f))
+                assertFalse(capture.capture(blurView, surfaceView, output))
                 assertEquals(1, copier.requests.size)
 
                 holder.dispatchChanged(width = 16, height = 16)
                 blurView.requestSingleUpdate()
-                assertFalse(capture.capture(blurView, surfaceView, output, 1f))
+                assertFalse(capture.capture(blurView, surfaceView, output))
                 assertEquals(
                     1,
                     copier.requests.size,
@@ -51,7 +51,7 @@ class SurfaceCaptureConcurrencyTest {
                 )
 
                 copier.completeNext(PixelCopy.SUCCESS)
-                assertFalse(capture.capture(blurView, surfaceView, output, 1f))
+                assertFalse(capture.capture(blurView, surfaceView, output))
                 assertEquals(
                     2,
                     copier.requests.size,
@@ -59,7 +59,7 @@ class SurfaceCaptureConcurrencyTest {
                 )
 
                 copier.completeNext(PixelCopy.SUCCESS)
-                assertTrue(capture.capture(blurView, surfaceView, output, 1f))
+                assertTrue(capture.capture(blurView, surfaceView, output))
             } finally {
                 capture.release()
                 output.recycle()

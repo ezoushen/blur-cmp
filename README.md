@@ -313,7 +313,7 @@ before the blur, windows with a `SurfaceView`, and devices where the renderer fa
 1. **Capture**: SurfaceTexture GPU capture via `lockHardwareCanvas` (API 26+), or software canvas fallback. A copy of each
    `SurfaceView` goes beneath it or above it, as on the screen
 2. **Blur**: OpenGL ES 2.0 Dual Kawase with shared downsample chain (~5ms on Pixel 9)
-3. **Output**: `glReadPixels` → `canvas.drawBitmap`, or TextureView for TBDR GPUs
+3. **Output**: a `TextureView`, or `glReadPixels` → `canvas.drawBitmap` while it has no surface
 4. **Content exclusion**: overlay content hidden during capture to prevent glow artifacts
 
 Backdrop `BlurOverlay`s always use the custom Kawase path. Each simultaneous

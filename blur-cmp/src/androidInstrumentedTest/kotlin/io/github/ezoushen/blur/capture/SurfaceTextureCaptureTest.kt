@@ -25,7 +25,7 @@ class SurfaceTextureCaptureTest {
 
         try {
             instrumentation.runOnMainSync {
-                assertTrue(algorithm.prepare(context, width = 32, height = 24, radius = 12f))
+                assertTrue(algorithm.prepare(width = 32, height = 24))
                 val textureId = algorithm.getExternalInputTextureId()
                 assertTrue(textureId != 0)
                 capture.init(textureId, width = 32, height = 24)

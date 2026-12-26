@@ -1,24 +1,8 @@
 package io.github.ezoushen.blur.cmp
 
-import android.graphics.PorterDuff
 import android.os.Build
 
 internal object AndroidBlendModeMapper {
-
-    fun toPorterDuffMode(mode: BlurBlendMode): PorterDuff.Mode = when (mode) {
-        BlurBlendMode.Normal -> PorterDuff.Mode.SRC_OVER
-        BlurBlendMode.Multiply -> PorterDuff.Mode.MULTIPLY
-        BlurBlendMode.Screen -> PorterDuff.Mode.SCREEN
-        BlurBlendMode.Overlay -> PorterDuff.Mode.OVERLAY
-        BlurBlendMode.Darken -> PorterDuff.Mode.DARKEN
-        BlurBlendMode.Lighten -> PorterDuff.Mode.LIGHTEN
-        BlurBlendMode.ColorDodge,
-        BlurBlendMode.ColorBurn,
-        BlurBlendMode.SoftLight,
-        BlurBlendMode.HardLight,
-        BlurBlendMode.Difference,
-        BlurBlendMode.Exclusion -> PorterDuff.Mode.SRC_OVER
-    }
 
     fun toAndroidBlendMode(mode: BlurBlendMode): android.graphics.BlendMode? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null

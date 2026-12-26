@@ -149,7 +149,7 @@ object BlurOverlayPrewarm {
             // 1×1 dimensions are sufficient: shader compile + link cost
             // is independent of FBO size, and the FBOs are recycled
             // immediately on `release()`.
-            val ok = warmupAlgo.prepare(appContext, width = 1, height = 1, radius = 1f)
+            val ok = warmupAlgo.prepare(width = 1, height = 1)
             return if (ok) State.COMPLETED else State.FAILED
         } finally {
             try {

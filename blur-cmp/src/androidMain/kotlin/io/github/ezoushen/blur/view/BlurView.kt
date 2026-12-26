@@ -15,7 +15,6 @@ import io.github.ezoushen.blur.BlurController
 import io.github.ezoushen.blur.capture.AndroidBlurFrameDispatcher
 import io.github.ezoushen.blur.capture.BackdropCapturePrefix
 import io.github.ezoushen.blur.capture.BackdropCaptureSource
-import io.github.ezoushen.blur.capture.DecorViewCapture
 
 /**
  * A View that provides real-time blur effect on the content behind it,
@@ -243,13 +242,6 @@ internal class BlurView(context: Context) : FrameLayout(context) {
             }
             updateLiveFrameRegistration()
         }
-    }
-
-    internal fun disableDirectSurfaceOutput() {
-        val textureView = blurTextureView ?: return
-        textureView.surfaceTextureListener = null
-        removeView(textureView)
-        blurTextureView = null
     }
 
     /**

@@ -119,15 +119,9 @@ internal class SurfaceCapture internal constructor(
         blurView: View,
         sourceView: View,
         output: Bitmap,
-        downsampleFactor: Float
     ): Boolean {
         return when (sourceView) {
-            is TextureView -> captureTextureView(
-                blurView,
-                sourceView,
-                output,
-                downsampleFactor,
-            )
+            is TextureView -> captureTextureView(blurView, sourceView, output)
             is SurfaceView -> captureSurfaceView(blurView, sourceView, output)
             else -> false // Use DecorViewCapture for regular views
         }
@@ -143,7 +137,6 @@ internal class SurfaceCapture internal constructor(
         blurView: View,
         textureView: TextureView,
         output: Bitmap,
-        @Suppress("UNUSED_PARAMETER") downsampleFactor: Float
     ): Boolean {
         val frame = textureFrames.getOrPut(textureView, ::RetryFrame)
         frame.blurView = WeakReference(blurView)

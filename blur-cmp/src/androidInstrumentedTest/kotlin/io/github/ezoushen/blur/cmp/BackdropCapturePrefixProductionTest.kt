@@ -59,7 +59,7 @@ class BackdropCapturePrefixProductionTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         var stack: AndroidBackdropStack? = null
 
-        repeat(64) { depth ->
+        repeat(64) {
             val root = View(context)
             val prefix = BackdropCapturePrefix(
                 parent = stack?.capturePrefix,
@@ -72,7 +72,6 @@ class BackdropCapturePrefixProductionTest {
                 pixelCopyCoordinator = null,
                 currentRoot = root,
                 currentWindow = null,
-                depth = depth,
                 lowerReadiness = lowerReadiness,
                 readiness = AndroidBackdropReadiness(lowerReadiness, layer),
                 currentLayer = layer,

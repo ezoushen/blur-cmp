@@ -140,14 +140,4 @@ internal object OpenGLBlurShaders {
         EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
         EGL14.EGL_NONE,
     )
-
-    // Backward-compat aliases — keep external references working until
-    // the codebase migrates to the explicit ES2/ES3 names.
-    @Deprecated("Use EGL_CONFIG_ATTRIBS_ES3 / EGL_CONFIG_ATTRIBS_ES2 explicitly.")
-    val EGL_CONFIG_ATTRIBS: IntArray
-        get() = EGL_CONFIG_ATTRIBS_ES2
-
-    @Deprecated("Use EGL_CONTEXT_ATTRIBS_ES3 / EGL_CONTEXT_ATTRIBS_ES2 explicitly.")
-    val EGL_CONTEXT_ATTRIBS: IntArray
-        get() = EGL_CONTEXT_ATTRIBS_ES2
 }
