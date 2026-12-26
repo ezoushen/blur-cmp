@@ -109,6 +109,7 @@ class TintBlendModeTest {
     private fun overlayHost(activity: MainActivity, order: TintOrder) = composeOverlay(activity, order, null, host = true)
     private fun gradientOverlayHost(activity: MainActivity, order: TintOrder) = composeOverlay(activity, order, GRADIENT, host = true)
 
+    @Suppress("DEPRECATION")
     private fun composeOverlay(activity: MainActivity, order: TintOrder, gradient: BlurGradientType?, host: Boolean): Tinted {
         val state = AtomicReference<BlurOverlayState>()
         activity.setContent {

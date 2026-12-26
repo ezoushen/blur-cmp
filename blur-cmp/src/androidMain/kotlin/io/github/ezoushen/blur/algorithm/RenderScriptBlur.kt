@@ -8,6 +8,7 @@ import android.renderscript.Allocation
 import android.renderscript.Element
 import android.renderscript.RenderScript
 import android.renderscript.ScriptIntrinsicBlur
+import io.github.ezoushen.blur.InternalBlurApi
 
 /**
  * Blur algorithm implementation using Android's RenderScript.
@@ -19,6 +20,7 @@ import android.renderscript.ScriptIntrinsicBlur
  * Supported API: 21+ (minSdk)
  * Max blur radius: 25
  */
+@InternalBlurApi
 class RenderScriptBlur : BlurAlgorithm {
 
     private var renderScript: RenderScript? = null

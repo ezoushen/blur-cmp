@@ -3,6 +3,7 @@ package io.github.ezoushen.blur.algorithm
 import android.content.Context
 import android.os.Build
 import androidx.annotation.RequiresApi
+import io.github.ezoushen.blur.InternalBlurApi
 
 /**
  * Factory for creating blur algorithm implementations.
@@ -14,6 +15,7 @@ import androidx.annotation.RequiresApi
  * - GPU-accelerated performance
  * - iOS-comparable blur quality
  */
+@InternalBlurApi
 object BlurAlgorithmFactory {
 
     /**

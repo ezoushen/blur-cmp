@@ -625,6 +625,7 @@ class StackedBlurOverlayTest {
         }
     }
 
+    @Suppress("DEPRECATION")
     @Test
     fun readinessFollowsCurrentStateForEveryAndroidRenderer() {
         for (mode in AndroidReadinessMode.entries) {

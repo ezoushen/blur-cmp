@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.annotation.FloatRange
 import androidx.annotation.WorkerThread
+import io.github.ezoushen.blur.InternalBlurApi
 
 /**
  * Strategy interface for blur algorithm implementations.
@@ -24,6 +25,7 @@ import androidx.annotation.WorkerThread
  * algorithm.release()
  * ```
  */
+@InternalBlurApi
 interface BlurAlgorithm {
 
     /**
@@ -105,6 +107,7 @@ interface BlurAlgorithm {
 /**
  * A no-op blur algorithm used as a fallback when no real implementation is available.
  */
+@InternalBlurApi
 class NoOpBlurAlgorithm : BlurAlgorithm {
 
     override fun prepare(context: Context, width: Int, height: Int, radius: Float): Boolean = true

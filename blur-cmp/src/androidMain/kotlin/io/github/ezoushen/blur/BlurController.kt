@@ -44,6 +44,7 @@ import io.github.ezoushen.blur.util.BitmapPool
  * controller.release()
  * ```
  */
+@InternalBlurApi
 class BlurController(
     private val context: Context,
     private var config: BlurConfig = BlurConfig.Default

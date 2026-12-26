@@ -19,6 +19,7 @@ import io.github.ezoushen.blur.cmp.TintOrder
  *                            The blur appearance is normalized to be consistent across different
  *                            downsample factors using 4x as the baseline.
  */
+@InternalBlurApi
 data class BlurConfig(
     @param:FloatRange(from = 0.0)
     val radius: Float = 16f,

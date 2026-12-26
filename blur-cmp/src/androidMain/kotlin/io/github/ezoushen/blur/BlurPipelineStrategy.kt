@@ -13,6 +13,7 @@ package io.github.ezoushen.blur
  * - [LEGACY]: Software bitmap capture -> texImage2D (2 CPU-GPU crossings)
  * - [AUTO]: Best available strategy for the current device
  */
+@InternalBlurApi
 enum class BlurPipelineStrategy {
     RENDER_EFFECT,
     EGL_IMAGE,

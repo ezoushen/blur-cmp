@@ -29,10 +29,7 @@ import io.github.ezoushen.blur.BlurConfig
  * @return A modifier that applies blur to the content inside.
  * @see BlurSurface for true blur-behind effect
  */
-@Deprecated(
-    message = "This modifier blurs the composable's content, NOT the background. Use BlurSurface for true blur-behind effect.",
-    replaceWith = ReplaceWith("BlurSurface(config = config) { content }", "io.github.ezoushen.blur.compose.BlurSurface")
-)
+@Deprecated("Blurs the content, not what is behind it. Use Modifier.contentBlur for that, and BlurOverlay or Modifier.backdropBlur for what is behind. Will be removed in a later version.")
 @Stable
 fun Modifier.blurBehind(
     config: BlurConfig = BlurConfig.Default
@@ -76,10 +73,7 @@ fun Modifier.blurBehind(
  * @return A modifier that applies blur to the content inside.
  * @see BlurSurface for true blur-behind effect
  */
-@Deprecated(
-    message = "This modifier blurs the composable's content, NOT the background. Use BlurSurface for true blur-behind effect.",
-    replaceWith = ReplaceWith("BlurSurface(radius = radius, tintColor = tintColor) { content }", "io.github.ezoushen.blur.compose.BlurSurface")
-)
+@Deprecated("Blurs the content, not what is behind it. Use Modifier.contentBlur for that, and BlurOverlay or Modifier.backdropBlur for what is behind. Will be removed in a later version.")
 @Stable
 fun Modifier.blurBehind(
     radius: Float = 16f,
@@ -114,6 +108,7 @@ fun Modifier.blurBehind(
  * @return A modifier that blurs the content.
  * @see BlurSurface for blur-behind effect
  */
+@Deprecated("Use Modifier.contentBlur, which also blurs on Android 10 and 11. Its radius is in dp, not in pixels. Will be removed in a later version.")
 @Stable
 fun Modifier.blurContent(radius: Float): Modifier {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radius > 0) {
@@ -137,9 +132,7 @@ fun Modifier.blurContent(radius: Float): Modifier {
  * @param radius The blur radius in pixels.
  * @return A modifier that blurs the content.
  */
-@Deprecated(
-    message = "Use blurContent for clarity - it blurs the content, not the background.",
-    replaceWith = ReplaceWith("blurContent(radius)")
-)
+@Deprecated("Use Modifier.contentBlur, which also blurs on Android 10 and 11. Its radius is in dp, not in pixels. Will be removed in a later version.")
 @Stable
+@Suppress("DEPRECATION")
 fun Modifier.blur(radius: Float): Modifier = blurContent(radius)

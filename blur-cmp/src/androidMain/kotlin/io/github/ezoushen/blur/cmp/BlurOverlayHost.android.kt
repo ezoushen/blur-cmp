@@ -66,6 +66,7 @@ import io.github.ezoushen.blur.view.VariableBlurView
  * - Alpha == 1.0: normal live capture.
  * - Alpha == 0.0: capture off (invisible).
  */
+@Deprecated("Put the background under a BlurOverlay in a Box, or blur it with Modifier.contentBlur, which needs Android 10. Will be removed in a later version.")
 @Composable
 actual fun BlurOverlayHost(
     state: BlurOverlayState,

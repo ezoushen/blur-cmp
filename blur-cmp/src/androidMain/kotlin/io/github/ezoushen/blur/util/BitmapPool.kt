@@ -2,6 +2,7 @@ package io.github.ezoushen.blur.util
 
 import android.graphics.Bitmap
 import androidx.annotation.IntRange
+import io.github.ezoushen.blur.InternalBlurApi
 import java.util.LinkedList
 
 /**
@@ -14,6 +15,7 @@ import java.util.LinkedList
  *
  * @param maxPoolSize Maximum number of bitmaps to keep in the pool
  */
+@InternalBlurApi
 class BitmapPool(
     @param:IntRange(from = 1, to = 16)
     private val maxPoolSize: Int = 4

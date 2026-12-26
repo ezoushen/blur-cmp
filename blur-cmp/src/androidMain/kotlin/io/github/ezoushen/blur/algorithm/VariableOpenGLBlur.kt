@@ -19,6 +19,7 @@ import androidx.opengl.EGLImageKHR
 import android.util.Log
 import io.github.ezoushen.blur.BlurGradient
 import io.github.ezoushen.blur.BlurPerfMonitor
+import io.github.ezoushen.blur.InternalBlurApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -45,6 +46,7 @@ import kotlin.math.ln
  *
  * Supported API: 24+ (minSdk)
  */
+@InternalBlurApi
 class VariableOpenGLBlur : BlurAlgorithm {
 
     private var eglDisplay: EGLDisplay? = null

@@ -10,6 +10,7 @@ import android.renderscript.ScriptIntrinsicBlur
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
 import androidx.core.graphics.createBitmap
+import io.github.ezoushen.blur.InternalBlurApi
 
 /**
  * Blur algorithm implementation for API 31+.
@@ -26,6 +27,7 @@ import androidx.core.graphics.createBitmap
  * Max blur radius: 25
  */
 @RequiresApi(Build.VERSION_CODES.S)
+@InternalBlurApi
 class RenderEffectBlur : BlurAlgorithm {
 
     private var renderScript: RenderScript? = null

@@ -2,6 +2,7 @@ package io.github.ezoushen.blur.algorithm
 
 import android.content.Context
 import android.graphics.Bitmap
+import io.github.ezoushen.blur.InternalBlurApi
 import kotlin.math.min
 
 /**
@@ -16,6 +17,7 @@ import kotlin.math.min
  * Supported API: All (pure Kotlin implementation)
  * Max blur radius: 25
  */
+@InternalBlurApi
 class ToolkitBlur : BlurAlgorithm {
 
     private var outputBitmap: Bitmap? = null

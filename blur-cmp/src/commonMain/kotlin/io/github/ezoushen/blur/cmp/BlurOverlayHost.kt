@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
  * @param background Composable to blur (e.g., animated scene, image, video).
  * @param content Composable drawn sharp on top of the blurred background (e.g., controls, text).
  */
+@Deprecated("Put the background under a BlurOverlay in a Box, or blur it with Modifier.contentBlur, which needs Android 10. Will be removed in a later version.")
 @Composable
 expect fun BlurOverlayHost(
     state: BlurOverlayState,
@@ -28,6 +29,8 @@ expect fun BlurOverlayHost(
 /**
  * Overload with default [Modifier] for convenience.
  */
+@Deprecated("Put the background under a BlurOverlay in a Box, or blur it with Modifier.contentBlur, which needs Android 10. Will be removed in a later version.")
+@Suppress("DEPRECATION")
 @Composable
 fun BlurOverlayHost(
     state: BlurOverlayState,
@@ -86,7 +89,11 @@ internal val EmptyBackground: @Composable () -> Unit = {}
  * Pass [onDismissRequest] whenever the overlay represents a stand-alone
  * presentation (menu, sheet, fullscreen blur backdrop); omit it when the
  * overlay is composed inline as one element of a larger compose tree.
+ *
+ * @param modifier Places the overlay on Android. On iOS the blur always fills the window, above everything else in it, and
+ * so does [content], unless a [BlurOverlayPlatformContext] names the window. To blur a part of a screen, use [backdropBlur].
  */
+@Suppress("DEPRECATION")
 @Composable
 fun BlurOverlay(
     state: BlurOverlayState,

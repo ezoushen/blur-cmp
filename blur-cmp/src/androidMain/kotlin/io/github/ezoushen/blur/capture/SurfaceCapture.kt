@@ -11,6 +11,7 @@ import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.view.ViewTreeObserver
+import io.github.ezoushen.blur.InternalBlurApi
 import io.github.ezoushen.blur.view.BlurView
 import io.github.ezoushen.blur.view.VariableBlurView
 import java.lang.ref.WeakReference
@@ -88,6 +89,7 @@ internal class SurfaceViewPresenceTracker {
  * - SurfaceView capture requires API 24+ for reliable results
  * - Some DRM-protected content cannot be captured
  */
+@InternalBlurApi
 class SurfaceCapture internal constructor(
     private val pixelCopier: SurfacePixelCopier,
 ) : ContentCapture {

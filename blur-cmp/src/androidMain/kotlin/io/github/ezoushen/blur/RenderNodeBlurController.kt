@@ -38,6 +38,7 @@ import androidx.annotation.RequiresApi
  * - Dirty flags: No side effects (no PFLAG_DIRTY_MASK clearing)
  */
 @RequiresApi(Build.VERSION_CODES.S)
+@InternalBlurApi
 class RenderNodeBlurController {
 
     private var config: BlurConfig = BlurConfig.Default

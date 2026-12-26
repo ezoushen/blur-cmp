@@ -21,6 +21,7 @@ kotlin {
     androidTarget {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_11)
+            optIn.add("io.github.ezoushen.blur.InternalBlurApi")
         }
         publishLibraryVariants("release")
     }

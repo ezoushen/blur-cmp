@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.IntDef
+import io.github.ezoushen.blur.InternalBlurApi
 
 /**
  * Utility for detecting device performance characteristics.
@@ -12,6 +13,7 @@ import androidx.annotation.IntDef
  * Used to select appropriate blur algorithms and parameters
  * based on the device's capabilities.
  */
+@InternalBlurApi
 object DeviceCapability {
 
     @IntDef(TIER_LOW, TIER_MID, TIER_HIGH)

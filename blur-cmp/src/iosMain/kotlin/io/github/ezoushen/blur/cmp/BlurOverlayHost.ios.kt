@@ -55,6 +55,7 @@ import platform.objc.object_getClass
  *   No additional UIWindow is created.
  */
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Deprecated("Put the background under a BlurOverlay in a Box, or blur it with Modifier.contentBlur, which needs Android 10. Will be removed in a later version.")
 @Composable
 actual fun BlurOverlayHost(
     state: BlurOverlayState,

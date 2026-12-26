@@ -15,6 +15,7 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.opengl.EGLExt
 import androidx.opengl.EGLImageKHR
+import io.github.ezoushen.blur.InternalBlurApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -50,6 +51,7 @@ private data class BlurParams(
  * Supported API: 24+ (minSdk)
  * Max blur radius: Unlimited (controlled by iteration count)
  */
+@InternalBlurApi
 class OpenGLBlur @JvmOverloads constructor(
     /**
      * Optional application context. When provided, [OpenGLBlur] uses

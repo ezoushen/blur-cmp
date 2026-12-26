@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION")
+
 package io.github.ezoushen.blur.compose
 
 import android.graphics.Color
@@ -55,6 +57,7 @@ import androidx.compose.ui.graphics.Color as ComposeColor
  * @see BlurConfig
  * @see VariableBlurView
  */
+@Deprecated("Use BlurOverlay, or Modifier.backdropBlur inside a screen, which needs Android 10. Both take a gradient. Will be removed in a later version.")
 @Composable
 fun VariableBlurSurface(
     modifier: Modifier = Modifier,
@@ -102,6 +105,7 @@ fun VariableBlurSurface(
  *               when the background is static. Default is true.
  * @param content The content to display on top of the blur effect.
  */
+@Deprecated("Use BlurOverlay, or Modifier.backdropBlur inside a screen, which needs Android 10. Both take a gradient. Will be removed in a later version.")
 @Composable
 fun VariableBlurSurface(
     modifier: Modifier = Modifier,
@@ -146,6 +150,7 @@ fun VariableBlurSurface(
  *               when the background is static. Default is true.
  * @param content The content to display on top of the blur effect.
  */
+@Deprecated("Use BlurOverlay, or Modifier.backdropBlur inside a screen, which needs Android 10. Both take a gradient. Will be removed in a later version.")
 @Composable
 fun VerticalBlurSurface(
     modifier: Modifier = Modifier,
@@ -181,6 +186,7 @@ fun VerticalBlurSurface(
  *               when the background is static. Default is true.
  * @param content The content to display on top of the blur effect.
  */
+@Deprecated("Use BlurOverlay, or Modifier.backdropBlur inside a screen, which needs Android 10. Both take a gradient. Will be removed in a later version.")
 @Composable
 fun RadialBlurSurface(
     modifier: Modifier = Modifier,

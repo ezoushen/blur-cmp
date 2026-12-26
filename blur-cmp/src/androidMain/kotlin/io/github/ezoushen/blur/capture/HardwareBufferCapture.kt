@@ -11,6 +11,7 @@ import android.os.Build
 import android.view.View
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
+import io.github.ezoushen.blur.InternalBlurApi
 
 /**
  * GPU-accelerated capture using RenderNode + HardwareRenderer for API 29+.
@@ -32,6 +33,7 @@ import androidx.annotation.RequiresApi
  * ImageReader with HardwareBuffer usage, Bitmap.wrapHardwareBuffer()
  */
 @RequiresApi(Build.VERSION_CODES.Q)
+@InternalBlurApi
 class HardwareBufferCapture : ContentCapture {
 
     private var imageReader: ImageReader? = null

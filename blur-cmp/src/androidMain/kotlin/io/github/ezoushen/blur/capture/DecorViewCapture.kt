@@ -21,6 +21,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import androidx.annotation.RequiresApi
+import io.github.ezoushen.blur.InternalBlurApi
 import io.github.ezoushen.blur.view.BlurView
 import io.github.ezoushen.blur.view.VariableBlurView
 import java.util.IdentityHashMap
@@ -34,6 +35,7 @@ internal data class BackdropCaptureSource(
 /**
  * Captures view content by drawing the DecorView to a scaled bitmap.
  */
+@InternalBlurApi
 class DecorViewCapture : ContentCapture {
 
     private val sourceLocation = IntArray(2)

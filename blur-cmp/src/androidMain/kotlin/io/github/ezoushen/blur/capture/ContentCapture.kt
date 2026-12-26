@@ -3,6 +3,7 @@ package io.github.ezoushen.blur.capture
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import io.github.ezoushen.blur.InternalBlurApi
 
 /**
  * Interface for capturing view content to a bitmap for blurring.
@@ -12,6 +13,7 @@ import android.view.View
  * - SurfaceTexture (video, maps)
  * - HardwareBuffer (zero-copy on API 31+)
  */
+@InternalBlurApi
 interface ContentCapture {
 
     /**
@@ -44,6 +46,7 @@ interface ContentCapture {
 /**
  * Configuration for content capture.
  */
+@InternalBlurApi
 data class CaptureConfig(
     /** Factor to reduce capture dimensions (higher = smaller = faster) */
     val downsampleFactor: Float = 4f,

@@ -18,6 +18,7 @@ import android.widget.FrameLayout
 import androidx.compose.ui.geometry.Offset
 import io.github.ezoushen.blur.BlurConfig
 import io.github.ezoushen.blur.BlurGradient
+import io.github.ezoushen.blur.InternalBlurApi
 import io.github.ezoushen.blur.cmp.R
 import io.github.ezoushen.blur.VariableBlurController
 import io.github.ezoushen.blur.capture.AndroidBlurFrameDispatcher
@@ -56,6 +57,7 @@ import io.github.ezoushen.blur.capture.DecorViewCapture
  * @see BlurGradient
  * @see BlurConfig
  */
+@InternalBlurApi
 class VariableBlurView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,

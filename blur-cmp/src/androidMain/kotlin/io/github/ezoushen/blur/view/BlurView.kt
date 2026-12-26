@@ -18,6 +18,7 @@ import android.widget.FrameLayout
 import androidx.annotation.ChecksSdkIntAtLeast
 import io.github.ezoushen.blur.BlurConfig
 import io.github.ezoushen.blur.BlurController
+import io.github.ezoushen.blur.InternalBlurApi
 import io.github.ezoushen.blur.RenderNodeBlurController
 import io.github.ezoushen.blur.capture.AndroidBlurFrameDispatcher
 import io.github.ezoushen.blur.capture.BackdropCapturePrefix
@@ -52,6 +53,7 @@ import io.github.ezoushen.blur.capture.DecorViewCapture
  *
  * @see BlurConfig
  */
+@InternalBlurApi
 class BlurView private constructor(
     context: Context,
     attrs: AttributeSet?,

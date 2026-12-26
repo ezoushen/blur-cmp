@@ -27,6 +27,7 @@ import kotlin.math.sin
  * )
  * ```
  */
+@InternalBlurApi
 sealed class BlurGradient {
 
     /**

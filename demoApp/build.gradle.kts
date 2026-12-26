@@ -15,6 +15,8 @@ kotlin {
     androidTarget {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_11)
+            // For its tests.
+            optIn.add("io.github.ezoushen.blur.InternalBlurApi")
         }
     }
 
