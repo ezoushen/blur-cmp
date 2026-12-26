@@ -1,25 +1,18 @@
 package io.github.ezoushen.blur.demo
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.ezoushen.blur.cmp.BlurOverlay
 import io.github.ezoushen.blur.cmp.BlurOverlayConfig
 import io.github.ezoushen.blur.cmp.rememberBlurOverlayState
@@ -42,47 +35,15 @@ expect fun presentBlurWindowDialog()
  */
 expect val supportsWindowMode: Boolean
 
-/**
- * Dialog content shown inside the separated window. No dark scrim — the area
- * around the card is left transparent so the blur (or absence of it) behind the
- * card is directly observable.
- */
+/** What that window shows. Nothing dims the area around the card, so the blur there, or its absence, is plain to see. */
 @Composable
-fun WindowModeDialogContent(onClose: () -> Unit) {
-    val state = rememberBlurOverlayState(initialConfig = BlurOverlayConfig(radius = 24f))
-    BlurOverlay(state = state, modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 300.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF222831))
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                BasicText(
-                    "Window-mode Dialog",
-                    style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold),
-                )
-                Spacer(Modifier.height(8.dp))
-                BasicText(
-                    "Hosted in a separate UIWindow (Alert level) via LocalBlurOverlayPlatformContext",
-                    style = TextStyle(color = Color.White, fontSize = 13.sp),
-                )
-                Spacer(Modifier.height(20.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.2f))
-                        .clickable(onClick = onClose)
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
-                ) {
-                    BasicText(
-                        "Close",
-                        style = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                    )
-                }
+fun WindowModeDialogContent(onClose: () -> Unit) =
+    BlurOverlay(rememberBlurOverlayState(BlurOverlayConfig(radius = 24f)), Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().padding(28.dp), Alignment.Center) {
+            Column(Modifier.widthIn(max = 360.dp).background(Sheet, RoundedCornerShape(18.dp)).padding(24.dp), Arrangement.spacedBy(10.dp)) {
+                Say("A window of its own", Type.title)
+                Say("The app made this window and passed it in LocalBlurOverlayPlatformContext.", color = InkSoft)
+                Button("Close", Modifier.fillMaxWidth().padding(top = 8.dp), onClick = onClose)
             }
         }
     }
-}
