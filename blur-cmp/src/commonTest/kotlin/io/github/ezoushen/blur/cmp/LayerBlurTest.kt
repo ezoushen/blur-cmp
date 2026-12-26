@@ -1,5 +1,8 @@
 package io.github.ezoushen.blur.cmp
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -55,6 +58,42 @@ class LayerBlurTest {
             assertEquals(full.map { it.sigma }, reduced.map { it.sigma }, "strengths up to $strongest")
             assertEquals(full[full.lastIndex - 1].copy(scale = 0.5f), reduced[reduced.lastIndex - 1], "the lightest blur up to $strongest")
             assertEquals(full.dropLast(2), reduced.dropLast(2), "stronger levels up to $strongest")
+        }
+    }
+
+    @Test
+    fun anExactAreaIsHalvedAsOftenAsItFitsThePicture() {
+        fun check(area: IntSize, picture: Rect, start: IntOffset, size: IntSize, halvings: Int) {
+            val exact = ExactArea.of(area, picture)
+            assertEquals(Triple(start, size, halvings), Triple(exact.start, exact.size, exact.halvings), "$area in $picture")
+        }
+        val screen = Rect(-100f, -100f, 980f, 2240f)
+        check(IntSize(827, 385), screen, IntOffset.Zero, IntSize(832, 400), halvings = 4)
+        // At the end of the picture it begins earlier instead.
+        check(IntSize(827, 385), Rect(-253f, -1955f, 827f, 385f), IntOffset(-5, -15), IntSize(832, 400), halvings = 4)
+        check(IntSize(1080, 385), Rect(0f, 0f, 1080f, 2340f), IntOffset.Zero, IntSize(1080, 392), halvings = 3)
+        check(IntSize(1080, 2340), Rect(0f, 0f, 1080f, 2340f), IntOffset.Zero, IntSize(1080, 2340), halvings = 2)
+        // There is no more picture on either side.
+        check(IntSize(827, 1103), Rect(0f, 0f, 827f, 1103f), IntOffset.Zero, IntSize(824, 1100), halvings = 2)
+        check(IntSize(827, 385), Rect(0f, -2000f, 827f, 385f), IntOffset(0, -3), IntSize(824, 388), halvings = 2)
+        check(IntSize(3, 385), Rect(0f, 0f, 3f, 2000f), IntOffset.Zero, IntSize(4, 388), halvings = 2)
+    }
+
+    /** Drawn smaller and stretched again, a picture is in exactly the same place only if the one undoes the other exactly. */
+    @Test
+    fun levelsHalvedForAnExactAreaUndoItExactly() {
+        for (halvings in 2..4) for (strongest in listOf(2f, 12f, 69f, 300f)) {
+            val levels = blurLevels(strongest, progressive = true, reduce = true)
+            for ((level, usual) in levels.map { it.halvedAtMost(halvings) }.zip(levels)) {
+                assertEquals(usual.sigma, level.sigma)
+                assertTrue(level.scale >= usual.scale && level.fadedAt >= usual.fadedAt, "$level is no smaller than $usual")
+                val area = IntSize(135 shl halvings, 69 shl halvings)
+                for (scale in listOf(level.scale, level.fadedAt)) {
+                    val copy = area.scaledBy(scale)
+                    assertEquals(scale, copy.width / area.width.toFloat())
+                    assertEquals(1f / scale, area.height / copy.height.toFloat())
+                }
+            }
         }
     }
 
