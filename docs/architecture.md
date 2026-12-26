@@ -90,7 +90,7 @@ RenderNode recording + RenderEffect blur:
   ~46% faster draw time, ~13x fewer janky frames
 ```
 
-**BlurOverlayHost with explicit background** also gets an optimization:
+**BlurOverlayHost with explicit background** (deprecated) also gets an optimization:
 uses Compose `graphicsLayer { renderEffect = ... }` directly — no View
 pipeline at all. Supports all blend modes: a `POST_BLUR` tint via
 `createChainEffect()`, a `PRE_BLUR` tint as the color filter of a layer inside.
@@ -120,8 +120,9 @@ Falls through to Kawase pipeline (Section 2.1+) when:
 - When a render fails, for example because the GL context is lost, the overlay starts over with a new renderer. After a
   second failure in a row every overlay uses the path in Section 2.1.
 
-Section 2.1 also applies on API 24–28 and to gradients, `TintOrder.PRE_BLUR` and windows with a `SurfaceView`, which
-only `PixelCopy` can capture.
+Section 2.1 also applies on API 24–28 and to gradients, `TintOrder.PRE_BLUR` and windows with a `SurfaceView`, whose
+picture only `PixelCopy` can get. The rest of such a window is captured as in any other, on API 26+ with its
+`TextureView`s, and the copy goes beneath it or above it, as on the screen.
 
 ### 2.1 Component Stack
 
