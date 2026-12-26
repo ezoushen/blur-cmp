@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-26
+
 - fix(android): a `BlurOverlay` in the same window as a `SurfaceView` also blurs the `TextureView`s in it, on Android 8 and
   later. They stayed sharp
 - fix: a `backdropBlur` in another window than its source, such as in a dialog over it, shows only its content instead of
