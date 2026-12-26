@@ -67,7 +67,7 @@ built-in blur.
 Each layer's `isLive` and `requestUpdate()` state stays independent.
 
 The demo exposes **Reproduce Stacked Overlays**, and
-`demoApp/src/androidInstrumentedTest/.../StackedBlurOverlayTest.kt` verifies:
+`blur-cmp/src/androidInstrumentedTest/.../StackedBlurOverlayTest.kt` verifies:
 
 1. a third overlay captures colored UI from both lower overlays; and
 2. a non-live upper layer remains frozen while a live lower layer changes,
@@ -171,10 +171,10 @@ This repository currently uses the legacy `com.android.library` plus
 `kotlin { androidTarget() }` arrangement, not the newer
 `com.android.kotlin.multiplatform.library` plugin. For this exact arrangement,
 the Android device-test Kotlin source set is `androidInstrumentedTest`. The
-tests belong to the demo module because they exercise the public demo flow:
+tests belong to the library module, as many of them look at its internals:
 
 ```text
-demoApp/src/androidInstrumentedTest/kotlin
+blur-cmp/src/androidInstrumentedTest/kotlin
 ```
 
 Kotlin's official source-layout guide documents that name and path. It also
@@ -228,12 +228,12 @@ the 1.11.2 examples from the newer documentation.
 The exact compile and device tasks used by this repository are:
 
 ```shell
-./gradlew :demoApp:compileDebugAndroidTestKotlinAndroid
-./gradlew :demoApp:connectedDebugAndroidTest
+./gradlew :blur-cmp:compileDebugAndroidTestKotlinAndroid
+./gradlew :blur-cmp:connectedDebugAndroidTest
 ```
 
-The demo module also exposes the aggregate
-`:demoApp:connectedAndroidTest` task.
+The library module also exposes the aggregate
+`:blur-cmp:connectedAndroidTest` task.
 
 Do not create `androidDeviceTest` or add `withDeviceTestBuilder` unless the
 module is deliberately migrated to `com.android.kotlin.multiplatform.library`.

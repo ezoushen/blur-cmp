@@ -11,6 +11,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -40,10 +42,11 @@ import kotlin.math.roundToInt
 
 /**
  * Connects what is blurred, marked with [backdropBlurSource], to the elements above it that show it blurred, drawn
- * with [backdropBlur]. Both are in the same window.
+ * with [backdropBlur]. Both are in the same window: in a dialog over its source, or in another ComposeView, an
+ * element shows no blur.
  *
  * This blurs one part of a screen under another part, such as a list under a toolbar. For a layer over everything
- * beneath it use [BlurOverlay].
+ * beneath it, such as a dialog, use [BlurOverlay].
  */
 @Stable
 class BackdropBlurState internal constructor() {
@@ -72,7 +75,10 @@ class BackdropBlurState internal constructor() {
 @Composable
 fun rememberBackdropBlurState(): BackdropBlurState = remember { BackdropBlurState() }
 
-/** Makes the content the picture that [backdropBlur] blurs. Whatever clips or fades it from outside is not part of it. */
+/**
+ * Makes the content the picture that [backdropBlur] blurs. Whatever clips or fades it from outside is not part of it, nor
+ * are views that do not draw into Compose: a UIKit view on iOS and a SurfaceView on Android stay sharp.
+ */
 fun Modifier.backdropBlurSource(state: BackdropBlurState): Modifier = this then BackdropBlurSourceElement(state)
 
 /**
@@ -84,7 +90,7 @@ fun Modifier.backdropBlurSource(state: BackdropBlurState): Modifier = this then 
  * @param tint Drawn over it, fading where the blur does.
  * @param tintBlendMode How [tint] combines with the blurred picture and [background] under it.
  *
- * Where [isLayerBlurSupported] is false it draws none of these, only the content.
+ * Where [isLayerBlurSupported] is false, or the source is in another window, it draws none of these, only the content.
  */
 fun Modifier.backdropBlur(
     state: BackdropBlurState,
@@ -182,6 +188,8 @@ internal class BackdropBlurNode(
     var tintBlendMode: BlurBlendMode,
 ) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
     private var here: LayoutCoordinates? = null
+
+    /** Unspecified for a source in another window: nothing says when to draw its picture again there. */
     private var sourceOffset by mutableStateOf(Offset.Zero)
     private var painter: BackdropBlurPainter? = null
 
@@ -210,12 +218,13 @@ internal class BackdropBlurNode(
     fun onSourceMoved() {
         val from = state.source?.coordinates?.takeIf { it.isAttached } ?: return
         val to = here?.takeIf { it.isAttached } ?: return
-        sourceOffset = to.localPositionOf(from, Offset.Zero)
+        val sameWindow = to.findRootCoordinates() == from.findRootCoordinates()
+        sourceOffset = if (sameWindow) to.localPositionOf(from, Offset.Zero) else Offset.Unspecified
     }
 
     override fun ContentDrawScope.draw() {
         val picture = state.source?.picture
-        if (picture != null && !hasNoArea) {
+        if (picture != null && sourceOffset.isSpecified && !hasNoArea) {
             val painter = painter ?: BackdropBlurPainter(requireGraphicsContext()).also { painter = it }
             painter.draw(this, blurSigma(radius.toPx()), gradient, background, tint, tintBlendMode.toComposeBlendMode()) {
                 translate(sourceOffset.x, sourceOffset.y) { drawLayer(picture) }

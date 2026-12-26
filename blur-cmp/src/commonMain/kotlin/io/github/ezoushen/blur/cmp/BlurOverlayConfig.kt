@@ -11,6 +11,7 @@ package io.github.ezoushen.blur.cmp
  *   Only affects Android. iOS uses compositor-level scale.
  * @param gradient Optional variable blur gradient. null = uniform blur.
  * @param isLive Whether the blur updates every frame (true) or is static (false).
+ *   Only affects Android. On iOS the blur always follows what is beneath it.
  * @param tintOrder Controls whether tint is applied before or after blur.
  */
 data class BlurOverlayConfig(

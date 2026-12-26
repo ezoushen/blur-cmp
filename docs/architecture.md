@@ -15,7 +15,7 @@
 │                          ├── gradient: BlurGradientType? │
 │                          └── isLive: Boolean             │
 │                                                         │
-│  expect fun BlurOverlayHost(state, modifier, bg, content)│
+│  BlurOverlay(state, modifier, onDismissRequest, content)│
 └────────────────┬──────────────────────┬─────────────────┘
                  │                      │
         ┌────────▼────────┐    ┌────────▼────────┐
@@ -26,80 +26,14 @@
 ```
 
 The two platforms use **fundamentally different strategies**:
-- **Android**: GPU capture (SurfaceTexture/lockHardwareCanvas) → Kawase blur (OpenGL ES 2.0) → View draw. Uniform `BlurOverlay` backdrops on API 29+ blur on a GL thread (Section 2.0.1). API 31+: RenderNode + RenderEffect path for a standalone `BlurView`.
+- **Android**: GPU capture (SurfaceTexture/lockHardwareCanvas) → Kawase blur (OpenGL ES 2.0) → View draw. Uniform `BlurOverlay` backdrops on API 29+ blur on a GL thread (Section 2.0).
 - **iOS**: Zero-copy GPU compositor capture via private `CABackdropLayer`
 
 ---
 
 ## 2. Android Pipeline
 
-### 2.0 RenderNode + RenderEffect Path (API 31+, uniform blur)
-
-On API 31+, uniform blur uses `RenderNodeBlurController` which replaces
-the software capture + OpenGL Kawase pipeline with hardware-accelerated
-RenderNode recording + RenderEffect blur:
-
-```
-  ┌─── BlurView.onPreDraw (RenderNodeBlurController.update) ─────┐
-  │                                                               │
-  │  1. CAPTURE via RecordingCanvas (NOT software canvas)         │
-  │     captureNode.beginRecording(w, h) → RecordingCanvas        │
-  │     decorView.draw(recordingCanvas)                           │
-  │       └─ each child: drawRenderNode(child.renderNode)         │
-  │          records POINTERS to existing display lists (~0ms)    │
-  │     captureNode.endRecording()                                │
-  │                                                               │
-  │  2. BLUR via RenderEffect (GPU, on RenderThread)              │
-  │     captureNode.setRenderEffect(                              │
-  │       RenderEffect.createBlurEffect(r, r, CLAMP)             │
-  │     )                                                         │
-  │     Tint (controlled by TintOrder):                           │
-  │       POST_BLUR: drawn over the result in onDraw (default)    │
-  │       PRE_BLUR:  color filter of a layer inside captureNode   │
-  │         Not chained to the blur: that tints the empty         │
-  │         outside too, and the blur draws it in at the edges    │
-  │                                                               │
-  │  3. RASTERIZE via HardwareRenderer → HardwareBuffer           │
-  │     Severs the RenderNode graph (prevents circular ref)       │
-  │     Bitmap.wrapHardwareBuffer() → GPU-resident bitmap         │
-  │                                                               │
-  └───────────────────────────────────────────────────────────────┘
-
-  ┌─── BlurView.onDraw ──────────────────────────────────────────┐
-  │  canvas.drawBitmap(hardwareBitmap)                            │
-  │  HWUI draws GPU bitmap without re-upload                      │
-  └───────────────────────────────────────────────────────────────┘
-
-  CPU-GPU crossings: 0 for capture, 0 for blur, 0 for render
-  Software rasterization: eliminated (was 2-5ms, now ~0ms)
-```
-
-**Performance evidence (Pixel 8 Pro API 35 emulator):**
-
-```
-  ┌─────────────────────────┬───────────┬───────────┐
-  │ Metric                  │ Old Kawase│ RenderNode│
-  ├─────────────────────────┼───────────┼───────────┤
-  │ Draw→Complete avg       │ 23.88 ms  │ 12.85 ms  │
-  │ Draw→Complete min       │ 17.06 ms  │  6.75 ms  │
-  │ Janky frames            │ 33.21%    │  2.54%    │
-  │ Slow UI thread frames   │ 93        │ 16        │
-  │ 50th percentile         │ 48 ms     │ 25 ms     │
-  │ 90th percentile         │ 48 ms     │ 32 ms     │
-  └─────────────────────────┴───────────┴───────────┘
-  ~46% faster draw time, ~13x fewer janky frames
-```
-
-**BlurOverlayHost with explicit background** also gets an optimization:
-uses Compose `graphicsLayer { renderEffect = ... }` directly — no View
-pipeline at all. Supports all blend modes: a `POST_BLUR` tint via
-`createChainEffect()`, a `PRE_BLUR` tint as the color filter of a layer inside.
-
-Falls through to Kawase pipeline (Section 2.1+) when:
-- API < 31
-- Gradient/variable blur (no RenderEffect mask support)
-
-### 2.0.1 Off-UI-Thread Path (API 29+, uniform `BlurOverlay` backdrop)
+### 2.0 Off-UI-Thread Path (API 29+, uniform `BlurOverlay` backdrop)
 
 ```
   UI thread   AsyncBackdropView.onDraw → capture(): replay the windows below into the
@@ -120,17 +54,16 @@ Falls through to Kawase pipeline (Section 2.1+) when:
 - When a render fails, for example because the GL context is lost, the overlay starts over with a new renderer. After a
   second failure in a row every overlay uses the path in Section 2.1.
 
-Section 2.1 also applies on API 24–28 and to gradients, `TintOrder.PRE_BLUR` and windows with a `SurfaceView`, which
-only `PixelCopy` can capture.
+Section 2.1 also applies on API 24–28 and to gradients, `TintOrder.PRE_BLUR` and windows with a `SurfaceView`, whose
+picture only `PixelCopy` can get. The rest of such a window is captured as in any other, on API 26+ with its
+`TextureView`s, and the copy goes beneath it or above it, as on the screen.
 
 ### 2.1 Component Stack
 
 ```
 ┌──────────────────────────────────────────────────────┐
-│  Compose Box (BlurOverlayHost)                       │
+│  Compose Box (BlurOverlay)                           │
 │  ┌────────────────────────────────────────────────┐  │
-│  │  background()  ← user's composable             │  │
-│  ├────────────────────────────────────────────────┤  │
 │  │  AndroidView(BlurView)                         │  │
 │  │    ├── ViewTreeObserver.OnPreDrawListener       │  │
 │  │    │     → BlurController.update()              │  │
@@ -162,7 +95,7 @@ only `PixelCopy` can capture.
   │    ┌──────────────────────────┐                    │
   │    │  StatusBar               │                    │
   │    │  ComposeContent          │                    │
-  │    │    ├─ background()       │  ◄── captured      │
+  │    │    ├─ the screen below   │  ◄── captured      │
   │    │    ├─ BlurView           │  ◄── skipped       │
   │    │    │   (isCapturing=true │      (returns in   │
   │    │    │    → draw() returns)│       draw())      │
@@ -304,7 +237,7 @@ only `PixelCopy` can capture.
 
 ### 3.1 Component Stack (default: fully-integrated, single window)
 
-The default `BlurOverlay` / `BlurOverlayHost` hosts the backdrop **and** the
+The default `BlurOverlay` hosts the backdrop **and** the
 content together inside one plain-native container `UIViewController`, added as a
 single child VC of the host root VC. No second `UIWindow`, no `makeKeyAndVisible`.
 
@@ -316,7 +249,7 @@ single child VC of the host root VC. No second `UIWindow`, no `makeKeyAndVisible
   │  │  RootVC.view                               │  │
   │  │  ┌──────────────────────────────────────┐  │  │
   │  │  │  CMP MetalView                       │  │  │
-  │  │  │    └── background()                  │  │  │
+  │  │  │    └── the screen below              │  │  │
   │  │  ├──────────────────────────────────────┤  │  │
   │  │  │  Container VC.view (plain, clear)    │  │  │ ← ONE child VC of RootVC
   │  │  │  ┌──────────────────────────────┐    │  │  │

@@ -1,4 +1,4 @@
-package io.github.ezoushen.blur.demo
+package io.github.ezoushen.blur
 
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +23,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -133,6 +136,23 @@ class LayerBlurDrawingTest {
         val edge = picture.getPixel(picture.width / 2, TOP_PX + 4)
         assertTrue(AndroidColor.red(edge) in 90..165 && AndroidColor.blue(edge) in 90..165, Integer.toHexString(edge))
         assertColor(Color.Red, picture.getPixel(picture.width / 2 - 8, TOP_PX + STRIP_PX - 2), "the sharp end")
+    }
+
+    @Test
+    fun aBackdropBlurInADialogOverItsSourceShowsOnlyItsContent() {
+        val picture = screenshotOf {
+            val state = rememberBackdropBlurState()
+            Box(Modifier.fillMaxSize().backdropBlurSource(state).background(Color.Red))
+            Dialog(onDismissRequest = {}, DialogProperties(usePlatformDefaultWidth = false)) {
+                Box(Modifier.fillMaxSize().backdropBlur(state, 20.dp, tint = Color.White)) {
+                    Box(Modifier.fillMaxWidth(0.5f).fillMaxHeight().background(FLAT))
+                }
+            }
+        }
+        val row = picture.height / 2
+        assertColor(FLAT, picture.getPixel(picture.width / 4, row), "the content")
+        val beside = picture.getPixel(picture.width * 3 / 4, row)
+        assertTrue(AndroidColor.red(beside) > 60 && AndroidColor.blue(beside) < 20, "not the dimmed source: ${Integer.toHexString(beside)}")
     }
 
     @Test

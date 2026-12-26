@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-26
+
+- fix(android): a `BlurOverlay` in the same window as a `SurfaceView` also blurs the `TextureView`s in it, on Android 8 and
+  later. They stayed sharp
+- fix: a `backdropBlur` in another window than its source, such as in a dialog over it, shows only its content instead of
+  crashing the app. Use `BlurOverlay` to blur what is under a dialog
+- **breaking**: remove `BlurOverlayHost`. Put the background under a `BlurOverlay` in a `Box`, or blur it with `contentBlur`
+- **breaking** (Android): remove the package `io.github.ezoushen.blur.compose`: `BlurSurface`, `VariableBlurSurface`,
+  `Modifier.blur`, `blurContent` and `blurBehind`. Use `BlurOverlay`, `backdropBlur` or `contentBlur`
+- **breaking** (Android): `BlurView`, `VariableBlurView` and the classes they are made of are internal, and their XML
+  attributes are gone. The blurs that only they could use are removed: `RenderEffect`, RenderScript, the CPU blur and
+  `HardwareBuffer` capture
+- docs: say which blur to use when, and what iOS leaves out: a `BlurOverlay` there fills the window whatever its `modifier`,
+  and is always live
+
 ## [0.12.0] — 2026-12-26
 
 - feat: `backdropBlur` and `contentBlur` take a `tintBlendMode`, one of the 12 `BlurBlendMode`s, for their tint. `contentBlur`

@@ -1,4 +1,4 @@
-package io.github.ezoushen.blur.demo
+package io.github.ezoushen.blur
 
 import android.graphics.Bitmap
 import android.view.WindowManager

@@ -1,4 +1,4 @@
-package io.github.ezoushen.blur.demo
+package io.github.ezoushen.blur
 
 import android.graphics.Bitmap
 import android.view.SurfaceView
@@ -18,15 +18,15 @@ class AsyncCaptureFreshnessTest {
     @Test
     fun manualUpdateSupersedesPendingAsyncCapture() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val blurView = BlurView.kawase(context)
+        val blurView = BlurView(context)
         val variableBlurView = VariableBlurView(context)
 
         val blurVersion = captureRequestVersion(blurView)
-        blurView.updateBlur()
+        blurView.requestSingleUpdate()
         assertEquals(blurVersion + 1, captureRequestVersion(blurView))
 
         val variableVersion = captureRequestVersion(variableBlurView)
-        variableBlurView.updateBlur()
+        variableBlurView.requestSingleUpdate()
         assertEquals(variableVersion + 1, captureRequestVersion(variableBlurView))
     }
 
@@ -34,7 +34,7 @@ class AsyncCaptureFreshnessTest {
     fun invalidSurfaceDoesNotSatisfyNewerRequestWithCachedFrame() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val capture = SurfaceCapture()
-        val blurView = BlurView.kawase(context).apply { setIsLive(false) }
+        val blurView = BlurView(context).apply { setIsLive(false) }
         val surfaceView = SurfaceView(context)
         val output = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
 
