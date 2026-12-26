@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.13.1] — 2026-12-26
+
 - fix(android): a `backdropBlur` or `contentBlur` within another one no longer freezes the app on Android 10 and 11. A single
   one over a screen with many layers no longer makes it miss frames there either. Both began with 0.12.0
 - fix(android): a `backdropBlur` or `contentBlur` in the same `ComposeView` as a `SurfaceView` no longer crashes the app on
