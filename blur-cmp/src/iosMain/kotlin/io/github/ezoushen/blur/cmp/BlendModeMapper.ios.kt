@@ -24,7 +24,4 @@ internal object IosBlendModeMapper {
         BlurBlendMode.Difference -> "differenceBlendMode"
         BlurBlendMode.Exclusion -> "exclusionBlendMode"
     }
-
-    /** All blend modes are supported on iOS via CALayer compositingFilter. */
-    fun isSupported(mode: BlurBlendMode): Boolean = true
 }

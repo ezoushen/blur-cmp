@@ -1,7 +1,6 @@
 package io.github.ezoushen.blur.cmp
 
 import kotlinx.cinterop.CArrayPointer
-import kotlinx.cinterop.CVariable
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped

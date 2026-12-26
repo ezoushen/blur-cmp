@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Build
-import android.view.SurfaceView
 import android.view.View
 import android.view.Window
 import io.github.ezoushen.blur.algorithm.OpenGLBlur
@@ -43,7 +42,7 @@ import io.github.ezoushen.blur.util.BitmapPool
  * ```
  */
 internal class BlurController(
-    private val context: Context,
+    context: Context,
     private var config: BlurConfig = BlurConfig.Default
 ) {
     companion object {
@@ -287,7 +286,7 @@ internal class BlurController(
             val warmupDownsample = config.downsampleFactor
             val warmupWidth = (view.width / warmupDownsample).toInt().coerceAtLeast(1)
             val warmupHeight = (view.height / warmupDownsample).toInt().coerceAtLeast(1)
-            algorithm.prepare(context, warmupWidth, warmupHeight, 1f)
+            algorithm.prepare(warmupWidth, warmupHeight)
             // Keep contentDirty true so the next non-zero-radius frame
             // still triggers a fresh capture.
             contentDirty = true
@@ -323,7 +322,7 @@ internal class BlurController(
         val scaledRadius = config.radius * (BASELINE_DOWNSAMPLE / effectiveDownsample)
 
         // Prepare blur algorithm (needed for GL extension queries in resolveStrategy)
-        if (!algorithm.prepare(context, scaledWidth, scaledHeight, scaledRadius)) {
+        if (!algorithm.prepare(scaledWidth, scaledHeight)) {
             return false
         }
 
@@ -336,8 +335,8 @@ internal class BlurController(
         val t0 = if (BlurPerfMonitor.enabled) System.nanoTime() else 0L
         val success = if (contentDirty) {
             when (strategy) {
-                BlurPipelineStrategy.SURFACE_TEXTURE -> updateSurfaceTexture(view, source, scaledWidth, scaledHeight, scaledRadius, effectiveDownsample)
-                else -> updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius, effectiveDownsample)
+                BlurPipelineStrategy.SURFACE_TEXTURE -> updateSurfaceTexture(view, source, scaledWidth, scaledHeight, scaledRadius)
+                else -> updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius)
             }
         } else {
             // configDirty only: skip capture, re-blur cached bitmap
@@ -348,8 +347,8 @@ internal class BlurController(
             } else {
                 // No cached bitmap yet — fall back to full capture
                 when (strategy) {
-                    BlurPipelineStrategy.SURFACE_TEXTURE -> updateSurfaceTexture(view, source, scaledWidth, scaledHeight, scaledRadius, effectiveDownsample)
-                    else -> updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius, effectiveDownsample)
+                    BlurPipelineStrategy.SURFACE_TEXTURE -> updateSurfaceTexture(view, source, scaledWidth, scaledHeight, scaledRadius)
+                    else -> updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius)
                 }
             }
         }
@@ -374,7 +373,7 @@ internal class BlurController(
     private fun updateLegacy(
         view: View, source: View,
         scaledWidth: Int, scaledHeight: Int,
-        scaledRadius: Float, effectiveDownsample: Float
+        scaledRadius: Float,
     ): Boolean {
         algorithm.setExternalInputEnabled(false)
 
@@ -389,9 +388,9 @@ internal class BlurController(
             val output = obtainCaptureBitmap(scaledWidth, scaledHeight) ?: return false
             captureOutput = output
             if (useDirectFrame) {
-                capture.captureForBlur(view, source, output, effectiveDownsample)
+                capture.captureForBlur(view, source, output)
             } else {
-                capture.capture(view, source, output, effectiveDownsample)
+                capture.capture(view, source, output)
             }
         }
         if (!captured) {
@@ -434,9 +433,9 @@ internal class BlurController(
     private fun updateSurfaceTexture(
         view: View, source: View,
         scaledWidth: Int, scaledHeight: Int,
-        scaledRadius: Float, effectiveDownsample: Float
+        scaledRadius: Float,
     ): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius, effectiveDownsample)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius)
 
         // Initialize SurfaceTextureCapture if needed
         var stCapture = surfaceTextureCapture
@@ -451,7 +450,7 @@ internal class BlurController(
 
         // Get or create the external OES texture
         val externalTexId = algorithm.getExternalInputTextureId()
-        if (externalTexId == 0) return updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius, effectiveDownsample)
+        if (externalTexId == 0) return updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius)
 
         // Initialize SurfaceTexture with the GL texture
         stCapture.init(externalTexId, scaledWidth, scaledHeight)
@@ -465,7 +464,7 @@ internal class BlurController(
             if (config.tintOrder == TintOrder.PRE_BLUR) configuredTintPaint() else null,
         )) {
             if (stCapture.isFirstFramePending() || stCapture.isWaitingForSurfaces) return false
-            return updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius, effectiveDownsample)
+            return updateLegacy(view, source, scaledWidth, scaledHeight, scaledRadius)
         }
 
         // Blur with external OES input

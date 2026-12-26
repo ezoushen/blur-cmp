@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Canvas
 import android.graphics.SurfaceTexture
-import android.os.Build
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
@@ -17,7 +16,6 @@ import io.github.ezoushen.blur.VariableBlurController
 import io.github.ezoushen.blur.capture.AndroidBlurFrameDispatcher
 import io.github.ezoushen.blur.capture.BackdropCapturePrefix
 import io.github.ezoushen.blur.capture.BackdropCaptureSource
-import io.github.ezoushen.blur.capture.DecorViewCapture
 
 /**
  * A View that provides variable blur effect where the blur radius varies
@@ -149,7 +147,7 @@ internal class VariableBlurView(context: Context) : FrameLayout(context) {
         setWillNotDraw(false)
 
         // Initialize blur controller
-        blurController = VariableBlurController(context, blurConfig).apply {
+        blurController = VariableBlurController(blurConfig).apply {
             setGradient(blurGradient)
         }
 
@@ -216,13 +214,6 @@ internal class VariableBlurView(context: Context) : FrameLayout(context) {
             }
             updateLiveFrameRegistration()
         }
-    }
-
-    internal fun disableDirectSurfaceOutput() {
-        val textureView = blurTextureView ?: return
-        textureView.surfaceTextureListener = null
-        removeView(textureView)
-        blurTextureView = null
     }
 
     /**

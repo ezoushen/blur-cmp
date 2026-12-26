@@ -38,7 +38,7 @@ class AsyncCaptureFreshnessTest {
         val surfaceView = SurfaceView(context)
         val output = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
 
-        assertFalse(capture.capture(blurView, surfaceView, output, 1f))
+        assertFalse(capture.capture(blurView, surfaceView, output))
         val frame = surfaceFrames(capture)[surfaceView]
             ?: error("Surface capture did not retain its frame state")
         frame.javaClass.getDeclaredField("front").run {
@@ -52,7 +52,7 @@ class AsyncCaptureFreshnessTest {
 
         blurView.requestSingleUpdate()
         assertFalse(
-            capture.capture(blurView, surfaceView, output, 1f),
+            capture.capture(blurView, surfaceView, output),
             "An invalid Surface must not let an older cached frame satisfy a newer request",
         )
 

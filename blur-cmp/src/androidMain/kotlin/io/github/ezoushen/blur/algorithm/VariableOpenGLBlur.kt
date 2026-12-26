@@ -1,6 +1,5 @@
 package io.github.ezoushen.blur.algorithm
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -9,7 +8,6 @@ import android.opengl.EGLDisplay
 import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
-import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.createBitmap
 import android.util.Log
 import io.github.ezoushen.blur.BlurGradient
@@ -159,7 +157,7 @@ internal class VariableOpenGLBlur {
         }
     }
 
-    fun prepare(context: Context, width: Int, height: Int, radius: Float): Boolean {
+    fun prepare(width: Int, height: Int): Boolean {
         if (width <= 0 || height <= 0) return false
 
         try {
