@@ -91,10 +91,4 @@ internal class BitmapPool(
             pool.clear()
         }
     }
-
-    /**
-     * Returns the current number of bitmaps in the pool.
-     */
-    val size: Int
-        get() = synchronized(lock) { pool.size }
 }

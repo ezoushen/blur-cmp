@@ -146,13 +146,12 @@ internal class DecorViewCapture {
         blurView: View,
         sourceView: View,
         output: Bitmap,
-        downsampleFactor: Float,
     ): Boolean {
         directWindowFrame?.close()
         directWindowFrame = null
         directCoordinatorDelivery = true
         return try {
-            capture(blurView, sourceView, output, downsampleFactor)
+            capture(blurView, sourceView, output)
         } finally {
             directCoordinatorDelivery = false
         }
@@ -195,7 +194,6 @@ internal class DecorViewCapture {
         blurView: View,
         sourceView: View,
         output: Bitmap,
-        downsampleFactor: Float
     ): Boolean {
         if (blurView.width == 0 || blurView.height == 0) {
             return false
@@ -343,8 +341,6 @@ internal class DecorViewCapture {
                 }
             }
             return surfacesReady
-        } catch (e: StopCaptureException) {
-            return true
         } catch (e: Exception) {
             return false
         } finally {
@@ -445,7 +441,7 @@ internal class DecorViewCapture {
                 surfaceBitmaps[surfaceView] = surfaceBitmap
             }
             surfaceBitmap.eraseColor(android.graphics.Color.TRANSPARENT)
-            val captured = surfaceCapture.capture(blurView, surfaceView, surfaceBitmap, 1f)
+            val captured = surfaceCapture.capture(blurView, surfaceView, surfaceBitmap)
             if (!captured) {
                 surfacesReady = false
                 continue
@@ -1220,8 +1216,6 @@ internal class DecorViewCapture {
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
-    class StopCaptureException : RuntimeException()
-
     companion object {
         private const val INITIAL_RETRY_DELAY_MILLIS = 16L
         private const val MAX_RETRY_DELAY_MILLIS = 512L
@@ -1232,7 +1226,5 @@ internal class DecorViewCapture {
                 SurfaceView::class.java.getMethod("getCompositionOrder")
             }.getOrNull()
         }
-
-        val STOP_EXCEPTION = StopCaptureException()
     }
 }

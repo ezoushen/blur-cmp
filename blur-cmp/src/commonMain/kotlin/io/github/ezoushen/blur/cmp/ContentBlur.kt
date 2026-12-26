@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Dp
@@ -88,17 +89,26 @@ private class ContentBlurNode(
     Modifier.Node(),
     DrawModifierNode {
     private var painter: ContentBlurPainter? = null
+    private var surfaceViews: SurfaceViewWatch? = null
+
+    override fun onAttach() {
+        surfaceViews = watchSurfaceViews(::invalidateDraw)
+    }
 
     override fun ContentDrawScope.draw() {
         val progress = progress()
-        val step = contentBlurStep(progress, radius.toPx())
-        if (step == null || hasNoArea || !isLayerBlurSupported) return drawContent()
+        val hasSurfaceView = surfaceViews?.found == true
+        // Only what is a whole number of pixels at a quarter of its size comes out in exactly the same place again.
+        val canReduce = !hasSurfaceView || clip && size.width % 4 == 0f && size.height % 4 == 0f
+        val step = contentBlurStep(progress, radius.toPx(), reduce = blursReducedCopies && canReduce)
+        if (step == null || hasNoArea || !isLayerBlurSupported || hasSurfaceView && !hasBlurEffect) return drawContent()
         val painter = painter ?: ContentBlurPainter(requireGraphicsContext()).also { painter = it }
         val content: DrawScope.() -> Unit = { this@draw.drawContent() }
         painter.draw(this, blurSigma(radius.toPx()), step, clip, tint, tintBlendMode.toComposeBlendMode(), progress, content)
     }
 
     override fun onDetach() {
+        surfaceViews?.stop()
         painter?.release()
         painter = null
     }
@@ -108,12 +118,12 @@ internal class ContentBlurPainter(private val graphicsContext: GraphicsContext) 
     private val content = graphicsContext.createGraphicsLayer()
     private val blurred = graphicsContext.createGraphicsLayer()
     private val mix = graphicsContext.createGraphicsLayer()
-    private var taps: TapBlur? = null
+    private var shifts: ShiftBlur? = null
     private var tinted: TintLayers? = null
 
     fun release() {
         listOf(content, blurred, mix).forEach(graphicsContext::releaseGraphicsLayer)
-        taps?.release()
+        shifts?.release()
         tinted?.release()
     }
 
@@ -138,8 +148,8 @@ internal class ContentBlurPainter(private val graphicsContext: GraphicsContext) 
         val blurred = if (hasBlurEffect) {
             blurred.apply { recordBlurred(scope, full, step.sigma, step.scale, clip) { drawLayer(content) } }
         } else {
-            val taps = taps ?: TapBlur(graphicsContext).also { taps = it }
-            taps.record(this, full, step.sigma, clip) { drawLayer(content) }
+            val shifts = shifts ?: ShiftBlur(graphicsContext).also { shifts = it }
+            shifts.record(this, full, step.sigma, clip) { drawLayer(content) }
         }
         val asked = if (tint.isSpecified) tint.alpha * progress.coerceIn(0f, 1f) else 0f
         val strength = if (asked < FAINTEST_TINT) 0f else asked

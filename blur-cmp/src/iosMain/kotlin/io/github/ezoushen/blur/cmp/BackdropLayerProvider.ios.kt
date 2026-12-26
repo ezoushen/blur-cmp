@@ -8,7 +8,6 @@ import platform.Foundation.NSSelectorFromString
 import platform.Foundation.NSStringFromClass
 import platform.Foundation.setValue
 import platform.Foundation.valueForKey
-import platform.QuartzCore.CALayer
 import platform.UIKit.UIBlurEffect
 import platform.UIKit.UIBlurEffectStyle
 import platform.UIKit.UIView
@@ -19,7 +18,6 @@ import platform.objc.object_getClass
 
 /**
  * Extracts CABackdropLayer and CAFilter capabilities from UIVisualEffectView internals.
- * Mirrors the Swift BackdropLayerProvider from BlurViewCore.swift.
  *
  * Uses NSObjectMeta for correct class method dispatch in Kotlin/Native,
  * matching Swift's metatype-based approach (layerClass.init()).
@@ -34,8 +32,6 @@ internal object IosBackdropLayerProvider {
     private var backdropLayerClass: NSObjectMeta? = null
     private var filterClass: NSObjectMeta? = null
     private var gaussianBlurFilterTemplate: NSObject? = null
-    private var indexOfBackdropView: Int = -1
-    private var indexOfVisualEffectSubview: Int = -1
 
     fun prepareOnce() {
         if (preparedOnce) return
@@ -53,7 +49,6 @@ internal object IosBackdropLayerProvider {
             val className = NSStringFromClass(objcClass)
 
             if (className.hasSuffix("BackdropView")) {
-                indexOfBackdropView = i
                 val layerObjcClass = object_getClass(view.layer)
                 if (layerObjcClass != null) {
                     backdropLayerClass = layerObjcClass as? NSObjectMeta
@@ -78,8 +73,6 @@ internal object IosBackdropLayerProvider {
                         }
                     }
                 }
-            } else if (className.hasSuffix("Subview") && !className.contains("Content")) {
-                indexOfVisualEffectSubview = i
             }
         }
     }

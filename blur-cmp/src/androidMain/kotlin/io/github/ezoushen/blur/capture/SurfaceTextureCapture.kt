@@ -7,7 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Surface
 import android.view.View
-import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
 import io.github.ezoushen.blur.view.BlurView
 import io.github.ezoushen.blur.view.VariableBlurView
@@ -247,11 +246,5 @@ internal class SurfaceTextureCapture {
         queuedRequestVersion = Long.MIN_VALUE
         producerFrameAvailable.set(false)
         firstFramePending.set(false)
-    }
-
-    companion object {
-        @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.O)
-        fun isAvailable(): Boolean =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
     }
 }

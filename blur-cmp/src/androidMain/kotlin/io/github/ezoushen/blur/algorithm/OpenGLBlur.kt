@@ -144,7 +144,7 @@ internal class OpenGLBlur @JvmOverloads constructor(
             }
     }
 
-    fun prepare(context: Context, width: Int, height: Int, radius: Float): Boolean {
+    fun prepare(width: Int, height: Int): Boolean {
         if (width <= 0 || height <= 0) return false
 
         try {

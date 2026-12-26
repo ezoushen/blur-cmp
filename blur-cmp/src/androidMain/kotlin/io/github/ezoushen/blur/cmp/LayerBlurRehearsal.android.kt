@@ -112,7 +112,7 @@ private const val PAUSE_MS = 50L
  */
 private class LayerBlurParts(private val graphicsContext: GraphicsContext, shapeByShape: List<DrawScope.() -> Unit>) {
     private val layers = mutableListOf<GraphicsLayer>()
-    private val taps = TapBlur(graphicsContext)
+    private val shifts = ShiftBlur(graphicsContext)
 
     val scenes: List<DrawScope.() -> Unit> = listOf(layer(picture = plain)) + blurs() + shapeByShape + listOf(
         layer { drawRect(fade()) },
@@ -126,7 +126,7 @@ private class LayerBlurParts(private val graphicsContext: GraphicsContext, shape
 
     fun release() {
         layers.forEach(graphicsContext::releaseGraphicsLayer)
-        taps.release()
+        shifts.release()
     }
 
     private fun blurs(): List<DrawScope.() -> Unit> = if (hasBlurEffect) {
@@ -142,7 +142,7 @@ private class LayerBlurParts(private val graphicsContext: GraphicsContext, shape
         )
     } else {
         listOf {
-            val blurred = taps.record(this, size.toIntSize(), MIN_BLUR_SIGMA, clip = true, plain)
+            val blurred = shifts.record(this, size.toIntSize(), MIN_BLUR_SIGMA, clip = true, plain)
             stretched(from = blurred.size) { drawLayer(blurred) }
         }
     }

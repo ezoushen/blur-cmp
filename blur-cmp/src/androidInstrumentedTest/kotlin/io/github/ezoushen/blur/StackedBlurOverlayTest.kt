@@ -502,7 +502,7 @@ class StackedBlurOverlayTest {
 
                 for (controller in listOf(
                     BlurController(activity),
-                    VariableBlurController(activity),
+                    VariableBlurController(),
                 )) {
                     controller.javaClass
                         .getMethod("init", View::class.java, View::class.java)
@@ -2332,7 +2332,6 @@ class StackedBlurOverlayTest {
                         activity.window.decorView,
                         activity.window.decorView,
                         output,
-                        4f,
                     ),
                 )
             }
@@ -2349,7 +2348,6 @@ class StackedBlurOverlayTest {
                         activity.window.decorView,
                         activity.window.decorView,
                         output,
-                        4f,
                     ),
                     "The completed PixelCopy frame must be delivered once",
                 )
@@ -2358,7 +2356,6 @@ class StackedBlurOverlayTest {
                         activity.window.decorView,
                         activity.window.decorView,
                         output,
-                        4f,
                     ),
                     "A pending PixelCopy must not redeliver and re-blur the stale front frame",
                 )
@@ -2397,7 +2394,6 @@ class StackedBlurOverlayTest {
                         blurView.get(),
                         activity.window.decorView,
                         output,
-                        1f,
                     ),
                 )
                 blurView.get().requestSingleUpdate()
@@ -2415,7 +2411,6 @@ class StackedBlurOverlayTest {
                         blurView.get(),
                         activity.window.decorView,
                         output,
-                        1f,
                     ),
                     "A completed PixelCopy for an older one-shot request must be skipped",
                 )
@@ -2432,7 +2427,6 @@ class StackedBlurOverlayTest {
                         blurView.get(),
                         activity.window.decorView,
                         output,
-                        1f,
                     ),
                     "The PixelCopy matching the newest one-shot request must be delivered",
                 )
@@ -2467,7 +2461,7 @@ class StackedBlurOverlayTest {
             }
             scenario.onActivity {
                 assertFalse(
-                    capture.capture(blurView.get(), root.get(), output, 1f),
+                    capture.capture(blurView.get(), root.get(), output),
                 )
             }
             composeRule.waitUntil(timeoutMillis = 10_000) {
@@ -2508,7 +2502,7 @@ class StackedBlurOverlayTest {
                     .get(surfaceCapture) as MutableMap<*, *>
                 surfaceFrames.clear()
 
-                assertFalse(capture.capture(blurView.get(), root.get(), output, 1f))
+                assertFalse(capture.capture(blurView.get(), root.get(), output))
                 assertTrue(
                     surfaceFrames.isEmpty(),
                     "A pending Window PixelCopy must not rescan SurfaceViews it cannot use",
@@ -2539,7 +2533,6 @@ class StackedBlurOverlayTest {
                     activity.window.decorView,
                     activity.window.decorView,
                     output,
-                    4f,
                 )
             }
             composeRule.waitUntil(timeoutMillis = 10_000) {
@@ -2553,7 +2546,6 @@ class StackedBlurOverlayTest {
                         activity.window.decorView,
                         activity.window.decorView,
                         output,
-                        4f,
                     )
                 }
             }
@@ -2574,10 +2566,9 @@ class StackedBlurOverlayTest {
 
     @Test
     fun uniformOpenGLFallbackReusesReadbackBuffer() {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val input = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         val algorithm = OpenGLBlur()
-        assertTrue(algorithm.prepare(context, input.width, input.height, 12f))
+        assertTrue(algorithm.prepare(input.width, input.height))
         listOf(
             "dsHalfPixelLoc",
             "dsPositionLoc",
@@ -2619,12 +2610,11 @@ class StackedBlurOverlayTest {
 
     @Test
     fun variableOpenGLFallbackReleasesReadbackBuffer() {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val input = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         val algorithm = VariableOpenGLBlur().apply {
             setGradient(BlurGradient.verticalGradient(0f, 12f))
         }
-        assertTrue(algorithm.prepare(context, input.width, input.height, 12f))
+        assertTrue(algorithm.prepare(input.width, input.height))
         algorithm.blur(input, 12f)
 
         val bufferField = VariableOpenGLBlur::class.java
@@ -3791,7 +3781,7 @@ class StackedBlurOverlayTest {
             fun captureOnMain(): Boolean {
                 val result = AtomicBoolean()
                 scenario.onActivity {
-                    result.set(capture.capture(blurView.get(), surfaceView.get(), output, 4f))
+                    result.set(capture.capture(blurView.get(), surfaceView.get(), output))
                 }
                 return result.get()
             }
@@ -3845,7 +3835,7 @@ class StackedBlurOverlayTest {
             val output = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
             scenario.onActivity {
                 assertFalse(textureView.get().isAvailable)
-                assertFalse(capture.capture(blurView.get(), textureView.get(), output, 4f))
+                assertFalse(capture.capture(blurView.get(), textureView.get(), output))
             }
             composeRule.waitUntil(timeoutMillis = 1_000) {
                 drawCount.get() > baseline
@@ -3878,10 +3868,10 @@ class StackedBlurOverlayTest {
             val blurView = AtomicReference<View>()
             scenario.onActivity {
                 blurView.set(View(it))
-                assertFalse(capture.capture(blurView.get(), textureView.get(), output, 4f))
+                assertFalse(capture.capture(blurView.get(), textureView.get(), output))
                 drawTextureEdgeMarker(textureView.get())
                 assertFalse(
-                    capture.capture(blurView.get(), textureView.get(), output, 4f),
+                    capture.capture(blurView.get(), textureView.get(), output),
                     "An unavailable TextureView buffer must be retried on a bounded timer, " +
                         "not synchronously on every invalidation",
                 )
@@ -3890,7 +3880,7 @@ class StackedBlurOverlayTest {
                 val captured = AtomicBoolean()
                 scenario.onActivity {
                     captured.set(
-                        capture.capture(blurView.get(), textureView.get(), output, 4f),
+                        capture.capture(blurView.get(), textureView.get(), output),
                     )
                 }
                 captured.get()

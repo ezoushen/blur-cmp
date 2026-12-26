@@ -1,12 +1,10 @@
 package io.github.ezoushen.blur
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Build
-import android.view.SurfaceView
 import android.view.View
 import android.view.Window
 import io.github.ezoushen.blur.algorithm.VariableOpenGLBlur
@@ -27,11 +25,11 @@ import io.github.ezoushen.blur.util.BitmapPool
  *
  * Usage:
  * ```kotlin
- * val controller = VariableBlurController(context)
+ * val controller = VariableBlurController()
  * controller.setGradient(BlurGradient.verticalGradient(0f, 30f))
  * controller.init(blurView, decorView)
  *
- * // In onPreDraw:
+ * // After the window has drawn:
  * if (controller.update()) {
  *     blurView.invalidate()
  * }
@@ -47,7 +45,6 @@ import io.github.ezoushen.blur.util.BitmapPool
  * @see VariableOpenGLBlur
  */
 internal class VariableBlurController(
-    private val context: Context,
     private var config: BlurConfig = BlurConfig.Default
 ) {
     companion object {
@@ -62,7 +59,7 @@ internal class VariableBlurController(
     private val algorithm = VariableOpenGLBlur()
     private val capture = DecorViewCapture()
 
-    // SurfaceTexture capture for zero-copy API 26-28 path
+    // SurfaceTexture capture for the zero-copy path on API 26+
     private var surfaceTextureCapture: SurfaceTextureCapture? = null
     private var resolvedStrategy: BlurPipelineStrategy? = null
     private val surfaceViewPresence = SurfaceViewPresenceTracker()
@@ -240,7 +237,7 @@ internal class VariableBlurController(
     /**
      * Updates the blur if needed.
      *
-     * Call this in onPreDraw or before drawing.
+     * Call this after the window has drawn, so that a capture holds the current frame.
      *
      * @return true if the blur was updated and the view should be invalidated
      */
@@ -296,7 +293,7 @@ internal class VariableBlurController(
             contentDirty = true
         }
 
-        if (!algorithm.prepare(context, scaledWidth, scaledHeight, scaledMaxRadius)) {
+        if (!algorithm.prepare(scaledWidth, scaledHeight)) {
             return false
         }
 
@@ -308,8 +305,8 @@ internal class VariableBlurController(
         val t0 = if (BlurPerfMonitor.enabled) System.nanoTime() else 0L
         val success = if (contentDirty) {
             when (strategy) {
-                BlurPipelineStrategy.SURFACE_TEXTURE -> updateSurfaceTexture(view, source, scaledWidth, scaledHeight, scaledMaxRadius, effectiveDownsample)
-                else -> updateLegacy(view, source, scaledWidth, scaledHeight, scaledMaxRadius, effectiveDownsample)
+                BlurPipelineStrategy.SURFACE_TEXTURE -> updateSurfaceTexture(view, source, scaledWidth, scaledHeight, scaledMaxRadius)
+                else -> updateLegacy(view, source, scaledWidth, scaledHeight, scaledMaxRadius)
             }
         } else {
             // configDirty only: skip capture, re-blur cached bitmap
@@ -320,8 +317,8 @@ internal class VariableBlurController(
             } else {
                 // No cached bitmap yet — fall back to full capture
                 when (strategy) {
-                    BlurPipelineStrategy.SURFACE_TEXTURE -> updateSurfaceTexture(view, source, scaledWidth, scaledHeight, scaledMaxRadius, effectiveDownsample)
-                    else -> updateLegacy(view, source, scaledWidth, scaledHeight, scaledMaxRadius, effectiveDownsample)
+                    BlurPipelineStrategy.SURFACE_TEXTURE -> updateSurfaceTexture(view, source, scaledWidth, scaledHeight, scaledMaxRadius)
+                    else -> updateLegacy(view, source, scaledWidth, scaledHeight, scaledMaxRadius)
                 }
             }
         }
@@ -347,7 +344,7 @@ internal class VariableBlurController(
     private fun updateLegacy(
         view: View, source: View,
         scaledWidth: Int, scaledHeight: Int,
-        scaledMaxRadius: Float, effectiveDownsample: Float
+        scaledMaxRadius: Float,
     ): Boolean {
         algorithm.setExternalInputEnabled(false)
 
@@ -363,9 +360,9 @@ internal class VariableBlurController(
             val output = obtainCaptureBitmap(scaledWidth, scaledHeight) ?: return false
             captureOutput = output
             if (useDirectFrame) {
-                capture.captureForBlur(view, source, output, effectiveDownsample)
+                capture.captureForBlur(view, source, output)
             } else {
-                capture.capture(view, source, output, effectiveDownsample)
+                capture.capture(view, source, output)
             }
         }
         if (!captured) {
@@ -411,9 +408,9 @@ internal class VariableBlurController(
     private fun updateSurfaceTexture(
         view: View, source: View,
         scaledWidth: Int, scaledHeight: Int,
-        scaledMaxRadius: Float, effectiveDownsample: Float
+        scaledMaxRadius: Float,
     ): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return updateLegacy(view, source, scaledWidth, scaledHeight, scaledMaxRadius, effectiveDownsample)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return updateLegacy(view, source, scaledWidth, scaledHeight, scaledMaxRadius)
 
         var stCapture = surfaceTextureCapture
         if (stCapture == null) {
@@ -426,7 +423,7 @@ internal class VariableBlurController(
         }
 
         val externalTexId = algorithm.getExternalInputTextureId()
-        if (externalTexId == 0) return updateLegacy(view, source, scaledWidth, scaledHeight, scaledMaxRadius, effectiveDownsample)
+        if (externalTexId == 0) return updateLegacy(view, source, scaledWidth, scaledHeight, scaledMaxRadius)
 
         stCapture.init(externalTexId, scaledWidth, scaledHeight)
 
@@ -437,7 +434,7 @@ internal class VariableBlurController(
             if (config.tintOrder == TintOrder.PRE_BLUR) configuredTintPaint() else null,
         )) {
             if (stCapture.isFirstFramePending() || stCapture.isWaitingForSurfaces) return false
-            return updateLegacy(view, source, scaledWidth, scaledHeight, scaledMaxRadius, effectiveDownsample)
+            return updateLegacy(view, source, scaledWidth, scaledHeight, scaledMaxRadius)
         }
 
         algorithm.setExternalInputEnabled(true)

@@ -65,8 +65,9 @@ The blur engine is bundled — no additional dependencies needed.
 
 The modifiers blur what Compose draws, within one window. A view that does not draw into Compose, such as a UIKit view on
 iOS or a `SurfaceView` on Android, stays sharp under them, and in a dialog over its source `backdropBlur` shows no blur.
-On Android they need version 10 or later. `BlurOverlay` blurs all of that too, from Android 7 on. On iOS it always fills
-the whole window, whatever size its `modifier` has.
+On Android they need version 10 or later. With a `SurfaceView` in the same `ComposeView`, they do not blur on 10 and 11,
+and on 12 and 13 `backdropBlur` does not while it or its source is scaled or turned. `BlurOverlay` blurs all of that too,
+from Android 7 on. On iOS it always fills the whole window, whatever size its `modifier` has.
 
 ### BlurOverlay — a layer over the screen
 
@@ -312,7 +313,7 @@ before the blur, windows with a `SurfaceView`, and devices where the renderer fa
 1. **Capture**: SurfaceTexture GPU capture via `lockHardwareCanvas` (API 26+), or software canvas fallback. A copy of each
    `SurfaceView` goes beneath it or above it, as on the screen
 2. **Blur**: OpenGL ES 2.0 Dual Kawase with shared downsample chain (~5ms on Pixel 9)
-3. **Output**: `glReadPixels` → `canvas.drawBitmap`, or TextureView for TBDR GPUs
+3. **Output**: a `TextureView`, or `glReadPixels` → `canvas.drawBitmap` while it has no surface
 4. **Content exclusion**: overlay content hidden during capture to prevent glow artifacts
 
 Backdrop `BlurOverlay`s always use the custom Kawase path. Each simultaneous

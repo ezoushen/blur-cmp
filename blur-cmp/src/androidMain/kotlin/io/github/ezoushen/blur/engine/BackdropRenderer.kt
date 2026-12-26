@@ -49,7 +49,7 @@ internal class BlurredFrame(
  * [BackdropRenderers.handler]'s thread.
  */
 @RequiresApi(Build.VERSION_CODES.Q)
-internal class BackdropRenderer(private val context: Context) {
+internal class BackdropRenderer(context: Context) {
     internal val blur = OpenGLBlur(context)
     private var contextGeneration = 0
     internal var input: SurfaceTexture? = null
@@ -84,7 +84,7 @@ internal class BackdropRenderer(private val context: Context) {
     fun resize(w: Int, h: Int): Boolean {
         val inputWidth = (w / CAPTURE_DOWNSCALE).coerceAtLeast(1)
         val inputHeight = (h / CAPTURE_DOWNSCALE).coerceAtLeast(1)
-        if (!blur.prepare(context, (w / 4).coerceAtLeast(1), (h / 4).coerceAtLeast(1), 1f)) return false
+        if (!blur.prepare((w / 4).coerceAtLeast(1), (h / 4).coerceAtLeast(1))) return false
         if (!blur.supportsExternalInput()) return false
         if (input == null) contextGeneration = blur.contextGeneration
         if (hasLostContext) return false
@@ -122,7 +122,7 @@ internal class BackdropRenderer(private val context: Context) {
         val texture = input ?: return
         awaited.decrementAndGet()
         val latched = nullOnFailure {
-            val ready = blur.prepare(context, (width / 4).coerceAtLeast(1), (height / 4).coerceAtLeast(1), 1f)
+            val ready = blur.prepare((width / 4).coerceAtLeast(1), (height / 4).coerceAtLeast(1))
             if (ready && !hasLostContext) traced("blur.gl.latch") { texture.updateTexImage() } else null
         }
         if (latched == null) {
@@ -142,7 +142,7 @@ internal class BackdropRenderer(private val context: Context) {
         nullOnFailure { renderOrThrow(processWidth, processHeight, radius) }
 
     private fun renderOrThrow(processWidth: Int, processHeight: Int, radius: Float): BlurredFrame? {
-        if (!blur.prepare(context, processWidth, processHeight, radius) || hasLostContext) return null
+        if (!blur.prepare(processWidth, processHeight) || hasLostContext) return null
         blur.setExternalInputEnabled(true)
         val reader = output ?: return null
         traced("blur.gl.passes") {

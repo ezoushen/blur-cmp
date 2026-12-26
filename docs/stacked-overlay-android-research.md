@@ -31,9 +31,9 @@ window's decor merely because that window is visually behind it
 
 The repository's API 26+ path locks a hardware canvas and invokes
 `sourceView.draw(canvas)`
-([source](../blur-cmp/src/androidMain/kotlin/io/github/ezoushen/blur/capture/SurfaceTextureCapture.kt#L81-L155)).
+([source](../blur-cmp/src/androidMain/kotlin/io/github/ezoushen/blur/capture/SurfaceTextureCapture.kt)).
 Its fallback invokes the same method on a software `Bitmap` canvas
-([source](../blur-cmp/src/androidMain/kotlin/io/github/ezoushen/blur/capture/DecorViewCapture.kt#L32-L89)).
+([source](../blur-cmp/src/androidMain/kotlin/io/github/ezoushen/blur/capture/DecorViewCapture.kt)).
 Changing the canvas destination does not broaden the source beyond the chosen
 view tree.
 
@@ -66,7 +66,7 @@ built-in blur.
 
 Each layer's `isLive` and `requestUpdate()` state stays independent.
 
-The demo exposes **Reproduce Stacked Overlays**, and
+The demo shows this under **Dialogs, stacked**, and
 `blur-cmp/src/androidInstrumentedTest/.../StackedBlurOverlayTest.kt` verifies:
 
 1. a third overlay captures colored UI from both lower overlays; and
@@ -126,6 +126,11 @@ impossible to include by design.
 
 ## N-layer design without platform blur
 
+This section describes the `PixelCopy` path. Since 0.11.0, a uniform overlay on
+API 29+ replays the windows below it on its own instead, as long as none of them
+shows a `SurfaceView`
+([architecture, section 2.0](architecture.md#20-off-ui-thread-path-api-29-uniform-bluroverlay-backdrop)).
+
 The implementation keeps one physical dialog per logical overlay. For each
 layer it builds an ordered source list containing the Activity window and every
 preceding overlay window, composites those buffers at the blur's requested
@@ -153,7 +158,7 @@ the maximum supported depth, bounds, and resolution.
 
 ## Recommended verification contract
 
-Before changing production code, the demo should prove:
+A change to the capture must keep all of this true:
 
 1. Overlay A contains high-contrast animated UI.
 2. Overlay B appears above A and its blur visibly contains A's UI silhouette,
@@ -179,51 +184,16 @@ blur-cmp/src/androidInstrumentedTest/kotlin
 
 Kotlin's official source-layout guide documents that name and path. It also
 states that `androidInstrumentedTest` no longer depends on `commonTest`
-automatically, so shared tests need an explicit relationship
-([Kotlin Android source-set layout](https://kotlinlang.org/docs/multiplatform/multiplatform-android-layout.html)):
+automatically
+([Kotlin Android source-set layout](https://kotlinlang.org/docs/multiplatform/multiplatform-android-layout.html)).
+The tests in `commonTest` run as unit tests and on iOS, so this repository needs no
+explicit relationship.
 
-```kotlin
-kotlin {
-    sourceSets {
-        commonTest.dependencies {
-            implementation("org.jetbrains.compose.ui:ui-test:1.11.1")
-        }
-        androidInstrumentedTest {
-            dependsOn(commonTest)
-            dependencies {
-                implementation("androidx.test.ext:junit:1.3.0")
-                implementation("androidx.test:runner:1.7.0")
-                implementation("androidx.compose.ui:ui-test-junit4-android:1.11.1")
-            }
-        }
-    }
-}
-
-android {
-    defaultConfig {
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    }
-}
-
-dependencies {
-    add(
-        "debugImplementation",
-        "androidx.compose.ui:ui-test-manifest:1.11.1",
-    )
-}
-```
-
-The Compose Multiplatform test guide documents the common
-`org.jetbrains.compose.ui:ui-test:1.11.1` dependency, Android instrumentation
-runner, Android JUnit bridge, test manifest, and `connectedAndroidTest` task
-([Compose Multiplatform UI testing](https://kotlinlang.org/docs/multiplatform/compose-test.html)).
-The AndroidX Test release page gives the current stable
-`ext:junit:1.3.0` and `runner:1.7.0` versions
-([AndroidX Test releases](https://developer.android.com/jetpack/androidx/releases/test)).
-For this repository specifically, Gradle dependency insight resolves Compose
-Multiplatform 1.11.0's Android `androidx.compose.ui` artifacts to 1.11.1, so the
-two Android Compose test artifacts above should use 1.11.1 rather than copying
-the 1.11.2 examples from the newer documentation.
+The runner and the dependencies are in
+[`blur-cmp/build.gradle.kts`](../blur-cmp/build.gradle.kts), their versions in the
+[version catalogue](../gradle/libs.versions.toml). `composeUiTest` there must be the
+AndroidX version that Compose Multiplatform resolves its Android artifacts to, such
+as 1.11.1 for 1.11.0.
 
 The exact compile and device tasks used by this repository are:
 

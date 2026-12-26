@@ -47,13 +47,7 @@ data class BlurOverlayConfig(
         )
 
         /**
-         * Packs RGBA float components into a Long matching Compose Color's internal format.
-         * Compose Color uses sRGB color space with component order: alpha, red, green, blue
-         * packed as 16-bit floats in a ULong. For default sRGB space, the packing is:
-         *   bits 48-63: alpha, bits 32-47: red, bits 16-31: green, bits 0-15: blue
-         * colorSpace id=0 occupies bits 48 of the ULong (upper 6 bits of the Long sign area).
-         *
-         * For simplicity, encode as ARGB 8-bit (0xAARRGGBB) in the lower 32 bits.
+         * Packs sRGB components from 0 to 1 as 8-bit ARGB (0xAARRGGBB) in the lower 32 bits.
          * The [tintColor] extension property converts this back to a Compose Color.
          */
         internal fun packColor(red: Float, green: Float, blue: Float, alpha: Float): Long {

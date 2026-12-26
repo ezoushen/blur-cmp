@@ -33,14 +33,6 @@ internal class IosGradientMaskCache {
     }
 
     /**
-     * Invalidate the cache, releasing any held CGImage.
-     */
-    fun invalidate() {
-        release()
-        cachedGradient = null
-    }
-
-    /**
      * Release all resources.
      */
     fun release() {

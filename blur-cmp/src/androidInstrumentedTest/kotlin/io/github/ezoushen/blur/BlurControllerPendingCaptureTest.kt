@@ -61,7 +61,6 @@ class BlurControllerPendingCaptureTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val context = ApplicationProvider.getApplicationContext<android.content.Context>()
             val controller = VariableBlurController(
-                context,
                 BlurConfig(pipelineStrategy = BlurPipelineStrategy.LEGACY),
             )
             val source = FrameLayout(context).apply { layout(0, 0, 40, 40) }
@@ -133,7 +132,6 @@ class BlurControllerPendingCaptureTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val context = ApplicationProvider.getApplicationContext<android.content.Context>()
             val controller = VariableBlurController(
-                context,
                 BlurConfig(
                     radius = 1f,
                     downsampleFactor = 1f,
@@ -239,7 +237,6 @@ class BlurControllerPendingCaptureTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val context = ApplicationProvider.getApplicationContext<android.content.Context>()
             val controller = VariableBlurController(
-                context,
                 BlurConfig(
                     downsampleFactor = 4f,
                     pipelineStrategy = BlurPipelineStrategy.LEGACY,

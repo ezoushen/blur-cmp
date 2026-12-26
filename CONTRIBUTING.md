@@ -62,7 +62,7 @@ docs: update performance numbers for Pixel 9
 Open `iosApp/iosApp.xcodeproj` in Xcode, or use xcodebuild:
 
 ```bash
-xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -destination 'platform=iOS Simulator,name=iPhone 15'
+xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
 ## Pull Request Guidelines

@@ -370,7 +370,6 @@ class WindowPixelCopyCoordinatorTest {
                         blurView = blurViews[index],
                         sourceView = sourceViews[index],
                         output = outputs[index],
-                        downsampleFactor = 4f,
                     ),
                 )
             }
@@ -386,7 +385,6 @@ class WindowPixelCopyCoordinatorTest {
                         blurView = blurViews[index],
                         sourceView = sourceViews[index],
                         output = outputs[index],
-                        downsampleFactor = 4f,
                     ),
                 )
                 capture.release()
@@ -768,7 +766,7 @@ class WindowPixelCopyCoordinatorTest {
             capture.setPrivateField("windowDeliveryRequestVersion", 0L)
             capture.setPrivateField("windowPending", true)
 
-            assertTrue(capture.capture(blurView, blurView, output, 1f))
+            assertTrue(capture.capture(blurView, blurView, output))
             assertEquals(Color.CYAN, output.getPixel(0, 0))
             assertTrue(capture.takeDeliveryNeedsRefresh())
             assertEquals(1, releaseCount)
@@ -808,7 +806,7 @@ class WindowPixelCopyCoordinatorTest {
             capture.setPrivateField("windowDeliveryPending", true)
             capture.setPrivateField("windowDeliveryRequestVersion", 0L)
 
-            assertTrue(capture.capture(blurView, blurView, output, 1f))
+            assertTrue(capture.capture(blurView, blurView, output))
             assertEquals(Color.CYAN, output.getPixel(0, 0))
             assertTrue(capture.takeDeliveryNeedsRefresh())
             assertEquals(1, releaseCount)
@@ -841,7 +839,7 @@ class WindowPixelCopyCoordinatorTest {
             capture.setPrivateField("windowDeliveryPending", true)
             capture.setPrivateField("windowDeliveryRequestVersion", 0L)
 
-            assertTrue(capture.captureForBlur(blurView, blurView, output, 1f))
+            assertTrue(capture.captureForBlur(blurView, blurView, output))
             val frame = requireNotNull(capture.takeDirectWindowFrame())
             assertTrue(frame.bitmap === captured)
             assertFalse(capture.takeDeliveryNeedsRefresh())

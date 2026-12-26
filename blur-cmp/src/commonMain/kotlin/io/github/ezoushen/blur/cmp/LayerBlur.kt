@@ -20,7 +20,7 @@ val isLayerBlurSupported: Boolean get() = hasBlurEffect || blursWithoutEffect
 /** Whether a layer can have an effect that blurs it. */
 internal expect val hasBlurEffect: Boolean
 
-/** Whether a layer drawn into others is up to date in all of them in the same frame, as a [TapBlur] needs. */
+/** Whether a layer drawn into others is up to date in all of them in the same frame, as a [ShiftBlur] needs. */
 internal expect val blursWithoutEffect: Boolean
 
 /**
