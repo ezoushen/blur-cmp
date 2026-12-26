@@ -34,7 +34,7 @@ internal data class BackdropCaptureSource(
 /**
  * Captures view content by drawing the DecorView to a scaled bitmap.
  */
-class DecorViewCapture : ContentCapture {
+internal class DecorViewCapture {
 
     private val sourceLocation = IntArray(2)
     private val sourceWindowLocation = IntArray(2)
@@ -81,6 +81,10 @@ class DecorViewCapture : ContentCapture {
     private var windowCopyRequest: WindowPixelCopyRequest? = null
     private var windowCopyEpoch: WindowPixelCopyCoordinator.Epoch? = null
     private var windowCoordinatorCleanup: (() -> Unit)? = null
+
+    internal fun interface SurfacesAround {
+        fun draw(canvas: Canvas, drawHierarchy: () -> Unit)
+    }
 
     private data class SurfaceLayer(
         val target: View,
@@ -187,7 +191,7 @@ class DecorViewCapture : ContentCapture {
     internal fun takeDeliveryNeedsRefresh(): Boolean =
         deliveryNeedsRefresh.also { deliveryNeedsRefresh = false }
 
-    override fun capture(
+    fun capture(
         blurView: View,
         sourceView: View,
         output: Bitmap,
@@ -350,17 +354,50 @@ class DecorViewCapture : ContentCapture {
             for ((view, originalAlpha) in dimmedViews) {
                 view.alpha = originalAlpha
             }
-            surfaceCapture.retainViews(activeSurfaceViews)
-            val bitmapIterator = surfaceBitmaps.entries.iterator()
-            while (bitmapIterator.hasNext()) {
-                val entry = bitmapIterator.next()
-                if (entry.key !in activeSurfaceViews) {
-                    val bitmap = entry.value
-                    bitmapIterator.remove()
-                    retireSurfaceBitmap(bitmap)
-                }
-            }
+            retainSurfaces(activeSurfaceViews)
             isCapturing = false
+        }
+    }
+
+    private fun retainSurfaces(views: Set<View>) {
+        surfaceCapture.retainViews(views)
+        val bitmapIterator = surfaceBitmaps.entries.iterator()
+        while (bitmapIterator.hasNext()) {
+            val entry = bitmapIterator.next()
+            if (entry.key !in views) {
+                val bitmap = entry.value
+                bitmapIterator.remove()
+                retireSurfaceBitmap(bitmap)
+            }
+        }
+    }
+
+    /**
+     * Draws a hierarchy together with the SurfaceViews in it, of which it only has the holes they show through. Null
+     * while one of them has no picture yet; [blurView] is then invalidated once it does.
+     */
+    internal fun surfacesAround(blurView: View, sourceView: View, scaleX: Float, scaleY: Float): SurfacesAround? {
+        blurView.getLocationOnScreen(blurViewLocation)
+        retainSurfaceSources(listOf(BackdropCaptureSource(sourceView, null)))
+        val active = mutableSetOf<View>()
+        val (layers, ready) = captureSurfaceChildren(
+            blurView = blurView,
+            sourceView = sourceView,
+            scaleX = scaleX,
+            scaleY = scaleY,
+            includeTextureViews = false,
+            activeSurfaceViews = active,
+        )
+        retainSurfaces(active)
+        if (!ready) return null
+        val (above, beneath) = layers.partition { it.aboveWindow }
+        return SurfacesAround { canvas, drawHierarchy ->
+            for (layer in beneath) drawSurfaceLayer(canvas, layer, sourceView, scaleX, scaleY)
+            // In a layer of its own, as the holes would go through the pictures beneath too.
+            val saved = canvas.saveLayer(null, null)
+            drawHierarchy()
+            canvas.restoreToCount(saved)
+            for (layer in above) drawSurfaceLayer(canvas, layer, sourceView, scaleX, scaleY)
         }
     }
 
@@ -1147,7 +1184,7 @@ class DecorViewCapture : ContentCapture {
                 this[it].pixelCopyCoordinator === other[it].pixelCopyCoordinator
         }
 
-    override fun release() {
+    fun release() {
         surfaceCapture.release()
         surfaceViewTrackers.values.forEach(SurfaceViewPresenceTracker::release)
         surfaceViewTrackers.clear()
@@ -1161,8 +1198,6 @@ class DecorViewCapture : ContentCapture {
         sourceWindow = null
         captureSources = null
     }
-
-    override fun isAvailable(): Boolean = true
 
     private class CapturedTextureDrawable(
         private val bitmap: Bitmap,

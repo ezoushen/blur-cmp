@@ -9,7 +9,7 @@ expect class BlurOverlayPlatformContext {
     }
 }
 
-/** Supplies platform capture context to [BlurOverlay] and [BlurOverlayHost]. */
+/** Supplies platform capture context to [BlurOverlay]. */
 val LocalBlurOverlayPlatformContext = staticCompositionLocalOf {
     BlurOverlayPlatformContext.Default
 }

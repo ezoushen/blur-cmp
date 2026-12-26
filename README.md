@@ -55,7 +55,20 @@ The blur engine is bundled — no additional dependencies needed.
 
 ## Quick Start
 
-### BlurOverlay — backdrop blur (recommended)
+### Which one to use
+
+| To blur | Use |
+|---|---|
+| the screen under a dialog, a sheet or a menu | `BlurOverlay` |
+| what lies under a part of a screen, such as a list under a toolbar | `Modifier.backdropBlur` |
+| an element itself | `Modifier.contentBlur` |
+
+The modifiers blur what Compose draws, within one window. A view that does not draw into Compose, such as a UIKit view on
+iOS or a `SurfaceView` on Android, stays sharp under them, and in a dialog over its source `backdropBlur` shows no blur.
+On Android they need version 10 or later. `BlurOverlay` blurs all of that too, from Android 7 on. On iOS it always fills
+the whole window, whatever size its `modifier` has.
+
+### BlurOverlay — a layer over the screen
 
 Blurs whatever is behind it. Place it on top of any content:
 
@@ -76,23 +89,6 @@ fun MyScreen() {
             Text("Hello", color = Color.White)
         }
     }
-}
-```
-
-### BlurOverlayHost — managed background
-
-If you want the blur composable to manage both background and foreground:
-
-```kotlin
-@Composable
-fun MyScreen() {
-    val blurState = rememberBlurOverlayState()
-
-    BlurOverlayHost(
-        state = blurState,
-        background = { PhotoGallery() },
-        content = { OverlayControls() },
-    )
 }
 ```
 
@@ -152,7 +148,7 @@ BlurOverlayConfig(
     tintOrder = TintOrder.POST_BLUR,       // POST_BLUR (default) or PRE_BLUR
     downsampleFactor = 4f,     // Android only: higher = faster, lower quality
     gradient = null,           // null = uniform blur, or BlurGradientType
-    isLive = true,             // true = updates every frame
+    isLive = true,             // Android only: true = updates every frame
 )
 ```
 
@@ -313,11 +309,11 @@ Everything else uses `BlurView` / `VariableBlurView` hosted via `AndroidView`: A
 before the blur, windows with a `SurfaceView`, and devices where the renderer fails. An open overlay moves over when a
 `SurfaceView` appears below it:
 
-1. **Capture**: SurfaceTexture GPU capture via `lockHardwareCanvas` (API 26+), or software canvas fallback
+1. **Capture**: SurfaceTexture GPU capture via `lockHardwareCanvas` (API 26+), or software canvas fallback. A copy of each
+   `SurfaceView` goes beneath it or above it, as on the screen
 2. **Blur**: OpenGL ES 2.0 Dual Kawase with shared downsample chain (~5ms on Pixel 9)
 3. **Output**: `glReadPixels` → `canvas.drawBitmap`, or TextureView for TBDR GPUs
 4. **Content exclusion**: overlay content hidden during capture to prevent glow artifacts
-5. **API 31+**: `RenderNodeBlurController` uses `RenderEffect` for uniform blur (zero-copy GPU path)
 
 Backdrop `BlurOverlay`s always use the custom Kawase path. Each simultaneous
 sibling or nested modal overlay owns a transparent edge-to-edge dialog and

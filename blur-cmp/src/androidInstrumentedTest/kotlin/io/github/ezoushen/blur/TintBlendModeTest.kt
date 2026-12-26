@@ -1,6 +1,5 @@
-package io.github.ezoushen.blur.demo
+package io.github.ezoushen.blur
 
-import android.content.Intent
 import android.graphics.BlendMode
 import android.view.View
 import android.view.ViewGroup
@@ -13,17 +12,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
-import io.github.ezoushen.blur.BlurConfig
-import io.github.ezoushen.blur.BlurGradient
 import io.github.ezoushen.blur.cmp.BlurBlendMode
 import io.github.ezoushen.blur.cmp.BlurGradientType
 import io.github.ezoushen.blur.cmp.BlurOverlay
 import io.github.ezoushen.blur.cmp.BlurOverlayConfig
-import io.github.ezoushen.blur.cmp.BlurOverlayHost
 import io.github.ezoushen.blur.cmp.BlurOverlayState
 import io.github.ezoushen.blur.cmp.TintOrder
 import io.github.ezoushen.blur.cmp.rememberBlurOverlayState
@@ -40,30 +35,21 @@ import org.junit.runner.RunWith
 class TintBlendModeTest {
     @Test fun evenOverlayBlendsAPreBlurTintInEveryMode() = showsEveryMode(TintOrder.PRE_BLUR, ::overlay)
     @Test fun gradientOverlayBlendsAPreBlurTintInEveryMode() = showsEveryMode(TintOrder.PRE_BLUR, ::gradientOverlay)
-    @Test fun evenOverlayHostBlendsAPreBlurTintInEveryMode() = showsEveryMode(TintOrder.PRE_BLUR, ::overlayHost)
-    @Test fun gradientOverlayHostBlendsAPreBlurTintInEveryMode() = showsEveryMode(TintOrder.PRE_BLUR, ::gradientOverlayHost)
     @Test fun blurViewBlendsAPreBlurTintInEveryMode() = showsEveryMode(TintOrder.PRE_BLUR, ::blurView)
-    @Test fun kawaseBlurViewBlendsAPreBlurTintInEveryMode() = showsEveryMode(TintOrder.PRE_BLUR, ::kawaseBlurView)
     @Test fun variableBlurViewBlendsAPreBlurTintInEveryMode() = showsEveryMode(TintOrder.PRE_BLUR, ::variableBlurView)
 
     @Test fun evenOverlayBlendsAPostBlurTintInEveryMode() = showsEveryMode(TintOrder.POST_BLUR, ::overlay)
     @Test fun gradientOverlayBlendsAPostBlurTintInEveryMode() = showsEveryMode(TintOrder.POST_BLUR, ::gradientOverlay)
-    @Test fun evenOverlayHostBlendsAPostBlurTintInEveryMode() = showsEveryMode(TintOrder.POST_BLUR, ::overlayHost)
-    @Test fun gradientOverlayHostBlendsAPostBlurTintInEveryMode() = showsEveryMode(TintOrder.POST_BLUR, ::gradientOverlayHost)
     @Test fun blurViewBlendsAPostBlurTintInEveryMode() = showsEveryMode(TintOrder.POST_BLUR, ::blurView)
-    @Test fun kawaseBlurViewBlendsAPostBlurTintInEveryMode() = showsEveryMode(TintOrder.POST_BLUR, ::kawaseBlurView)
     @Test fun variableBlurViewBlendsAPostBlurTintInEveryMode() = showsEveryMode(TintOrder.POST_BLUR, ::variableBlurView)
 
     @Test fun evenOverlayShowsTheLatestPreBlurTint() = showsTheLatestTint(::overlay)
     @Test fun gradientOverlayShowsTheLatestPreBlurTint() = showsTheLatestTint(::gradientOverlay)
-    @Test fun evenOverlayHostShowsTheLatestPreBlurTint() = showsTheLatestTint(::overlayHost)
-    @Test fun gradientOverlayHostShowsTheLatestPreBlurTint() = showsTheLatestTint(::gradientOverlayHost)
     @Test fun blurViewShowsTheLatestPreBlurTint() = showsTheLatestTint(::blurView)
-    @Test fun kawaseBlurViewShowsTheLatestPreBlurTint() = showsTheLatestTint(::kawaseBlurView)
     @Test fun variableBlurViewShowsTheLatestPreBlurTint() = showsTheLatestTint(::variableBlurView)
 
     /** Every mode in turn on one static blur, so each change must reach the screen without an update request. */
-    private fun showsEveryMode(order: TintOrder, mount: (MainActivity, TintOrder) -> Tinted) = withBlur(order, mount) { blur ->
+    private fun showsEveryMode(order: TintOrder, mount: (TestActivity, TintOrder) -> Tinted) = withBlur(order, mount) { blur ->
         for (mode in BlurBlendMode.entries) {
             blur.set(TINT, mode)
             assertScreenShows(BLENDED.getValue(mode), "$order $mode")
@@ -71,7 +57,7 @@ class TintBlendModeTest {
     }
 
     /** A static blur gets no update request, and changes made right after one another must not leave an earlier one behind. */
-    private fun showsTheLatestTint(mount: (MainActivity, TintOrder) -> Tinted) = withBlur(TintOrder.PRE_BLUR, mount) { blur ->
+    private fun showsTheLatestTint(mount: (TestActivity, TintOrder) -> Tinted) = withBlur(TintOrder.PRE_BLUR, mount) { blur ->
         blur.set(TINT, BlurBlendMode.Normal)
         assertScreenShows(BLENDED.getValue(BlurBlendMode.Normal), "the first tint")
         // Each change lands at another point of the time a frame takes to arrive.
@@ -85,11 +71,9 @@ class TintBlendModeTest {
         assertScreenShows(Color.Red, "red once things have settled")
     }
 
-    private fun withBlur(order: TintOrder, mount: (MainActivity, TintOrder) -> Tinted, block: (Tinted) -> Unit) {
-        val intent = Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java)
-            .putExtra(MainActivity.EXTRA_EMPTY_CONTENT, true)
-        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
-            lateinit var activity: MainActivity
+    private fun withBlur(order: TintOrder, mount: (TestActivity, TintOrder) -> Tinted, block: (Tinted) -> Unit) {
+        ActivityScenario.launch(TestActivity::class.java).use { scenario ->
+            lateinit var activity: TestActivity
             lateinit var blur: Tinted
             scenario.onActivity {
                 activity = it
@@ -104,43 +88,32 @@ class TintBlendModeTest {
         }
     }
 
-    private fun overlay(activity: MainActivity, order: TintOrder) = composeOverlay(activity, order, null, host = false)
-    private fun gradientOverlay(activity: MainActivity, order: TintOrder) = composeOverlay(activity, order, GRADIENT, host = false)
-    private fun overlayHost(activity: MainActivity, order: TintOrder) = composeOverlay(activity, order, null, host = true)
-    private fun gradientOverlayHost(activity: MainActivity, order: TintOrder) = composeOverlay(activity, order, GRADIENT, host = true)
+    private fun overlay(activity: TestActivity, order: TintOrder) = composeOverlay(activity, order, null)
+    private fun gradientOverlay(activity: TestActivity, order: TintOrder) = composeOverlay(activity, order, GRADIENT)
 
-    private fun composeOverlay(activity: MainActivity, order: TintOrder, gradient: BlurGradientType?, host: Boolean): Tinted {
+    private fun composeOverlay(activity: TestActivity, order: TintOrder, gradient: BlurGradientType?): Tinted {
         val state = AtomicReference<BlurOverlayState>()
         activity.setContent {
             val remembered = rememberBlurOverlayState(
                 BlurOverlayConfig(radius = RADIUS, gradient = gradient, isLive = false, tintOrder = order).withTint(TINT),
             )
             state.set(remembered)
-            val picture = Modifier.fillMaxSize().background(PICTURE)
-            if (host) {
-                BlurOverlayHost(remembered, background = { Box(picture) }, content = {})
-            } else {
-                Box(picture)
-                BlurOverlay(remembered, Modifier.fillMaxSize()) {}
-            }
+            Box(Modifier.fillMaxSize().background(PICTURE))
+            BlurOverlay(remembered, Modifier.fillMaxSize()) {}
         }
         return Tinted { color, mode ->
             onMainThread { state.get().config = state.get().config.withTint(color).copy(tintBlendMode = mode) }
         }
     }
 
-    /** Blurs with a RenderNode on Android 12+, and as [kawaseBlurView] does before that. */
-    private fun blurView(activity: MainActivity, order: TintOrder) = blurView(activity, order, BlurView(activity))
-    private fun kawaseBlurView(activity: MainActivity, order: TintOrder) = blurView(activity, order, BlurView.kawase(activity))
-
-    private fun blurView(activity: MainActivity, order: TintOrder, view: BlurView): Tinted {
-        view.setIsLive(false)
+    private fun blurView(activity: TestActivity, order: TintOrder): Tinted {
+        val view = BlurView(activity).apply { setIsLive(false) }
         return showOnPicture(activity, view) { color, mode ->
             view.setBlurConfig(config(order, color, mode))
         }
     }
 
-    private fun variableBlurView(activity: MainActivity, order: TintOrder): Tinted {
+    private fun variableBlurView(activity: TestActivity, order: TintOrder): Tinted {
         val view = VariableBlurView(activity).apply {
             setIsLive(false)
             setBlurGradient(BlurGradient.verticalGradient(8f, RADIUS))
@@ -150,7 +123,7 @@ class TintBlendModeTest {
         }
     }
 
-    private fun showOnPicture(activity: MainActivity, view: View, change: (Color, BlurBlendMode) -> Unit): Tinted {
+    private fun showOnPicture(activity: TestActivity, view: View, change: (Color, BlurBlendMode) -> Unit): Tinted {
         val picture = FrameLayout(activity).apply {
             setBackgroundColor(PICTURE.toArgb())
             addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

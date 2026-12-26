@@ -97,7 +97,7 @@ class BackdropCapturePrefixProductionTest {
             parent = first,
             source = BackdropCaptureSource(View(context), window = null),
         )
-        val blurView = BlurView.kawase(context)
+        val blurView = BlurView(context)
         var frameLosses = 0
         blurView.setOnFrameLostListener { frameLosses++ }
 

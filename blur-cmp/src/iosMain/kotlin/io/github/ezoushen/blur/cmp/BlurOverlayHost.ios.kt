@@ -36,12 +36,12 @@ import platform.UIKit.UIWindowScene
 import platform.objc.object_getClass
 
 /**
- * iOS BlurOverlayHost using native CABackdropLayer.
+ * iOS [BlurOverlay] using native CABackdropLayer.
  *
  * Two modes based on [LocalBlurOverlayPlatformContext]:
  *
  * **Default (no injected window) — fully integrated, single window:**
- *   CMP MetalView (renders background)
+ *   CMP MetalView (renders the app)
  *     -> one plain-native container UIViewController (child VC of rootVC,
  *        transparent view sibling above the MetalView), holding:
  *          [0] blur backdrop (real native CABackdropLayer view)
@@ -56,10 +56,9 @@ import platform.objc.object_getClass
  */
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-actual fun BlurOverlayHost(
+internal actual fun PlatformBlurOverlay(
     state: BlurOverlayState,
     modifier: Modifier,
-    background: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val config = state.config
@@ -72,7 +71,6 @@ actual fun BlurOverlayHost(
     if (!state.isEnabled) {
         SideEffect { state.isReady = true }
         Box(modifier = modifier) {
-            background()
             content()
         }
         return
@@ -82,9 +80,9 @@ actual fun BlurOverlayHost(
     val injectedWindow = platformContext.contentWindow
 
     if (injectedWindow != null) {
-        InjectedWindowBlurOverlay(state, modifier, background, content, injectedWindow)
+        InjectedWindowBlurOverlay(state, modifier, content, injectedWindow)
     } else {
-        IntegratedBlurOverlay(state, modifier, background, content)
+        IntegratedBlurOverlay(state, modifier, content)
     }
 }
 
@@ -97,7 +95,6 @@ actual fun BlurOverlayHost(
 private fun InjectedWindowBlurOverlay(
     state: BlurOverlayState,
     modifier: Modifier,
-    background: @Composable () -> Unit,
     content: @Composable () -> Unit,
     window: UIWindow,
 ) {
@@ -126,7 +123,6 @@ private fun InjectedWindowBlurOverlay(
     }
 
     Box(modifier = modifier) {
-        background()
         content()
     }
 }
@@ -141,7 +137,6 @@ private fun InjectedWindowBlurOverlay(
 private fun IntegratedBlurOverlay(
     state: BlurOverlayState,
     modifier: Modifier,
-    background: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val config = state.config
@@ -188,9 +183,7 @@ private fun IntegratedBlurOverlay(
         surface?.setInteractionEnabled(state.isInteractionEnabled)
     }
 
-    Box(modifier = modifier) {
-        background()
-    }
+    Box(modifier = modifier)
 }
 
 internal fun findRootViewController(): UIViewController? = findActiveWindowScene()?.keyWindow?.rootViewController

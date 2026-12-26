@@ -28,7 +28,7 @@ class SurfaceCaptureConcurrencyTest {
             val context = ApplicationProvider.getApplicationContext<android.content.Context>()
             val copier = FakeSurfacePixelCopier()
             val capture = SurfaceCapture(copier)
-            val blurView = BlurView.kawase(context).apply { setIsLive(false) }
+            val blurView = BlurView(context).apply { setIsLive(false) }
             val surfaceTexture = SurfaceTexture(0)
             val surface = Surface(surfaceTexture)
             val holder = FakeSurfaceHolder(surface)
