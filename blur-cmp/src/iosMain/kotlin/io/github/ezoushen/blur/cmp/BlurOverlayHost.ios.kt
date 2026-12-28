@@ -299,12 +299,12 @@ internal class IosBlurState {
                     radius = config.radius.toDouble(), maskImage = mask
                 )
                 if (filter != null) {
-                    applyCaptureScale(backdrop, FULL_CAPTURE_SCALE_RADIUS)
+                    applyCaptureScale(backdrop, FULL_CAPTURE_SCALE_RADIUS, config.downsampleFactor)
                     setFilterOnLayer(backdrop, filter)
                 }
             }
         } else {
-            applyCaptureScale(backdrop, config.radius)
+            applyCaptureScale(backdrop, config.radius, config.downsampleFactor)
             val filter = IosBackdropLayerProvider.createGaussianBlurFilter(
                 radius = config.radius.toDouble()
             )
@@ -323,11 +323,12 @@ internal class IosBlurState {
     /**
      * The system captures at an eighth of the screen, which is right for a heavy blur but shows as pixels under a
      * light one. A light blur captures finer, and the scale steps down once the radius hides the difference.
+     * [factor] limits how fine: a full-resolution capture takes the GPU longer than a frame lasts.
      */
-    private fun applyCaptureScale(layer: CALayer, radius: Float) {
+    private fun applyCaptureScale(layer: CALayer, radius: Float, factor: Float) {
         val system = systemCaptureScale
             ?: ((layer.valueForKey("scale") as? NSNumber)?.doubleValue ?: return).also { systemCaptureScale = it }
-        val scale = backdropCaptureScale(radius, system)
+        val scale = backdropCaptureScale(radius, factor, system)
         if (scale == captureScale) return
         captureScale = scale
         layer.setValue(scale, forKey = "scale")
@@ -402,13 +403,16 @@ internal class IosBlurState {
     }
 }
 
-/** Backdrop pixels captured per screen point at [radius]; never coarser than the [system] scale. */
-internal fun backdropCaptureScale(radius: Float, system: Double): Double = when {
+/**
+ * Backdrop pixels captured per screen pixel, along each axis, at [radius]. Never finer than one in [factor], and never
+ * coarser than the [system] scale.
+ */
+internal fun backdropCaptureScale(radius: Float, factor: Float, system: Double): Double = when {
     radius < 2f -> 1.0
     radius < 4f -> 0.5
     radius < FULL_CAPTURE_SCALE_RADIUS -> 0.25
     else -> system
-}.coerceAtLeast(system)
+}.coerceAtMost(1.0 / factor).coerceAtLeast(system)
 
 /** From this radius up, the system's own capture scale is indistinguishable from a finer one. */
 private const val FULL_CAPTURE_SCALE_RADIUS = 8f

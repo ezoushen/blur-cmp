@@ -7,8 +7,10 @@ package io.github.ezoushen.blur.cmp
  * @param tintColorValue Packed color value for the tint (0 = no tint).
  *   Prefer using [withTint] extension to set a Compose [androidx.compose.ui.graphics.Color].
  * @param tintBlendMode How the tint color composites over blurred content.
- * @param downsampleFactor Performance tuning: higher = faster but lower quality (1.0-16.0).
- *   Only affects Android. iOS uses compositor-level scale.
+ * @param downsampleFactor Performance tuning: higher = faster but lower quality (1.0-16.0). At 4, the blur works on
+ *   every fourth screen pixel in each direction. Android works finer than this below a radius of 16. iOS works at
+ *   this factor or coarser: an even blur reaches the system's own factor of 8 at a radius of 8, and a [gradient]
+ *   always uses it, so values above 8 change nothing there.
  * @param gradient Optional variable blur gradient. null = uniform blur.
  * @param isLive Whether the blur updates every frame (true) or is static (false).
  *   Only affects Android. On iOS the blur always follows what is beneath it.

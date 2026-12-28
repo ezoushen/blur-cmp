@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.15.0] — 2026-12-28
+
+- perf(ios): a `BlurOverlay` follows `downsampleFactor`, which only Android did before. A light blur, such as at the start
+  and the end of an animated one, captured the screen at up to full resolution and could make iPhones miss frames. By
+  default it now captures at most a quarter in each direction. Pass `downsampleFactor = 1f` for the old quality
+
 ## [0.14.0] — 2026-12-26
 
 - chore: move to Compose Multiplatform 1.13.0 and Kotlin 2.4.20. Apps now need Compose Multiplatform 1.13.0, Kotlin 2.4.0,

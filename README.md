@@ -147,7 +147,7 @@ BlurOverlayConfig(
     radius = 20f,              // blur radius in logical pixels (0 = no blur)
     tintBlendMode = BlurBlendMode.Normal,  // blend mode for tint
     tintOrder = TintOrder.POST_BLUR,       // POST_BLUR (default) or PRE_BLUR
-    downsampleFactor = 4f,     // Android only: higher = faster, lower quality
+    downsampleFactor = 4f,     // higher = faster, lower quality
     gradient = null,           // null = uniform blur, or BlurGradientType
     isLive = true,             // Android only: true = updates every frame
 )

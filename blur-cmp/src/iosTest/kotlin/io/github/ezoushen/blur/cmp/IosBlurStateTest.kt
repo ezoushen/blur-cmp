@@ -21,6 +21,8 @@ import kotlin.test.assertTrue
 import platform.CoreFoundation.CFRunLoopRunInMode
 import platform.CoreFoundation.kCFRunLoopDefaultMode
 import platform.CoreGraphics.CGRectMake
+import platform.Foundation.NSNumber
+import platform.Foundation.valueForKey
 import platform.UIKit.UINavigationController
 import platform.UIKit.UIView
 import platform.UIKit.UIViewController
@@ -38,20 +40,41 @@ import platform.UIKit.endAppearanceTransition
 class IosBlurStateTest {
     @Test
     fun lightBlurCapturesFinerThanTheSystemScale() {
-        assertEquals(1.0, backdropCaptureScale(radius = 0f, system = 0.125))
-        assertEquals(0.5, backdropCaptureScale(radius = 2f, system = 0.125))
-        assertEquals(0.25, backdropCaptureScale(radius = 4f, system = 0.125))
+        assertEquals(1.0, backdropCaptureScale(radius = 0f, factor = 1f, system = 0.125))
+        assertEquals(0.5, backdropCaptureScale(radius = 2f, factor = 1f, system = 0.125))
+        assertEquals(0.25, backdropCaptureScale(radius = 4f, factor = 1f, system = 0.125))
+    }
+
+    @Test
+    fun captureIsNeverFinerThanTheDownsampleFactor() {
+        assertEquals(0.5, backdropCaptureScale(radius = 0f, factor = 2f, system = 0.125))
+        assertEquals(0.25, backdropCaptureScale(radius = 0f, factor = 4f, system = 0.125))
+        assertEquals(0.125, backdropCaptureScale(radius = 0f, factor = 8f, system = 0.125))
     }
 
     @Test
     fun heavyBlurKeepsTheSystemScale() {
-        assertEquals(0.125, backdropCaptureScale(radius = 8f, system = 0.125))
-        assertEquals(0.125, backdropCaptureScale(radius = 20f, system = 0.125))
+        assertEquals(0.125, backdropCaptureScale(radius = 8f, factor = 1f, system = 0.125))
+        assertEquals(0.125, backdropCaptureScale(radius = 20f, factor = 4f, system = 0.125))
     }
 
     @Test
     fun captureIsNeverCoarserThanTheSystemScale() {
-        assertEquals(0.5, backdropCaptureScale(radius = 4f, system = 0.5))
+        assertEquals(0.5, backdropCaptureScale(radius = 4f, factor = 1f, system = 0.5))
+        assertEquals(0.125, backdropCaptureScale(radius = 0f, factor = 16f, system = 0.125))
+    }
+
+    @Test
+    fun backdropLayerFollowsTheDownsampleFactor() {
+        val target = UIView()
+        val state = IosBlurState()
+        state.setupAsBackdrop(target, BlurOverlayConfig(radius = 1f, downsampleFactor = 1f))
+        val layer = ((target.subviews.single() as UIView).subviews.first() as UIView).layer
+        fun scale() = (layer.valueForKey("scale") as NSNumber).doubleValue
+
+        assertEquals(1.0, scale())
+        state.applyConfig(BlurOverlayConfig(radius = 1f, downsampleFactor = 2f))
+        assertEquals(0.5, scale())
     }
 
     @Test
