@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- fix(android): a blur no longer hangs on runtimes whose `ImageReader` always reports a frame ready (droidsim / CapDroid). Android and iOS behavior is unchanged
+- fix(android): a blur no longer hangs on host-side Android runtimes built on AOSP's stub buffer queue, such as droidsim / CapDroid. No Android device is known to be affected; Android and iOS behavior is unchanged
 
 ## [0.15.0] — 2026-12-28
 

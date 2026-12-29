@@ -4,10 +4,10 @@ import android.media.Image
 import android.media.ImageReader
 
 /**
- * Returns the newest image the reader holds and closes the older ones, like [ImageReader.acquireLatestImage], but
- * makes at most [ImageReader.getMaxImages] acquisitions. A conforming reader holds at most that many images, so the
- * result matches [ImageReader.acquireLatestImage]; a runtime whose reader always reports one (droidsim) would
- * otherwise keep the drain loop running forever.
+ * Like [ImageReader.acquireLatestImage], but stops after [ImageReader.getMaxImages] acquisitions. AOSP's host-side
+ * HostBufferQueue never reports an empty queue, so the platform method would not return there. A real queue can briefly
+ * hold more than [ImageReader.getMaxImages] frames; callers here do not need a deeper drain. Any
+ * [IllegalStateException] after the first image ends the drain.
  */
 internal fun ImageReader.acquireLatestImageBounded(): Image? =
     acquireLatestBounded(maxImages, ::acquireNextImage, Image::close)
