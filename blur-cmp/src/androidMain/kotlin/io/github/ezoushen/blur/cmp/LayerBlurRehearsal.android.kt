@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.toIntSize
 import androidx.compose.ui.unit.toSize
+import io.github.ezoushen.blur.util.acquireLatestImageBounded
 import io.github.ezoushen.blur.util.traced
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -53,7 +54,7 @@ internal suspend fun rehearseLayerBlurs(view: View, graphicsContext: GraphicsCon
             // An endless animation can leave no such moment at all.
             withTimeoutOrNull(LONGEST_WAIT_MS) { view.awaitPause() }
             // Without a free buffer the render thread would wait, and every window with it.
-            target.acquireLatestImage()?.close()
+            target.acquireLatestImageBounded()?.close()
             traced("blur.rehearse") {
                 CanvasDrawScope().draw(
                     Density(1f), LayoutDirection.Ltr, Canvas(root.beginRecording()), LayerBlurRehearsal.SIZE.toSize(),

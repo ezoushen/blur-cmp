@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.ezoushen.blur.algorithm.OpenGLBlur
+import io.github.ezoushen.blur.util.acquireLatestImageBounded
 import io.github.ezoushen.blur.util.traced
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -148,7 +149,7 @@ internal class BackdropRenderer(context: Context) {
         traced("blur.gl.passes") {
             blur.blurToSurface(radius, reader.width, reader.height) { GLES20.glFinish() }
         }
-        val image = reader.acquireLatestImage() ?: return null
+        val image = reader.acquireLatestImageBounded() ?: return null
         val bitmap = image.hardwareBuffer?.use { Bitmap.wrapHardwareBuffer(it, ColorSpace.get(ColorSpace.Named.SRGB)) }
         if (bitmap == null) {
             image.close()

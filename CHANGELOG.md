@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- fix(android): a blur no longer hangs on runtimes whose `ImageReader` always reports a frame ready (droidsim / CapDroid). Android and iOS behavior is unchanged
+
 ## [0.15.0] — 2026-12-28
 
 - perf(ios): a `BlurOverlay` follows `downsampleFactor`, which only Android did before. A light blur, such as at the start
