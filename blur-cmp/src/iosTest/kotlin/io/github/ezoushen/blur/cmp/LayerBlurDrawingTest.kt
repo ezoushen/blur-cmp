@@ -272,11 +272,17 @@ class LayerBlurDrawingTest {
             BlurGradientType.verticalTopToBottom { it * it * (3 - 2 * it) },
             BlurGradientType.spotlight(),
         )
-        for ((i, gradient) in gradients.withIndex()) for (radius in listOf(4, 12, 43)) for (alpha in listOf(1f, 0.5f)) {
+        for ((i, gradient) in gradients.withIndex()) for (radius in listOf(0, 1, 2, 3, 4, 12, 43)) for (alpha in listOf(1f, 0.5f)) {
             fun picture() = render {
                 val state = rememberBackdropBlurState()
                 Box(Modifier.fillMaxSize().background(Color.White)) {
-                    Box(Modifier.fillMaxSize().backdropBlurSource(state).alpha(alpha).then(halves).drawBehind { drawStripes() })
+                    Box(
+                        Modifier.fillMaxSize().backdropBlurSource(state).alpha(alpha).then(halves).drawBehind {
+                            drawStripes()
+                            // One pixel tall so half-size downsampling softens it noticeably at light radii.
+                            drawRect(Color.Black, Offset(0f, 36f), Size(size.width, 1f))
+                        },
+                    )
                     Box(Modifier.size(200.dp, 72.dp).backdropBlur(state, radius.dp, gradient))
                 }
             }
@@ -292,6 +298,54 @@ class LayerBlurDrawingTest {
             val mean = (0 until 200).sumOf { x -> (0 until 72).sumOf { y -> abs(one.at(x, y).red - layered.at(x, y).red).toDouble() } } / (200 * 72)
             assertTrue(worst <= 15 / 255f && mean <= 3 / 255f, "gradient $i, radius $radius, alpha $alpha: off by ${worst * 255}, ${mean * 255} on average")
         }
+    }
+
+    /** Elements 1 to 3 px wide or high must stay solid instead of turning see-through. */
+    @Test
+    fun aTinyElementUnderAGradientStaysSolid() {
+        val solid = Color(0xFF204080)
+        for ((w, h) in listOf(1 to 40, 2 to 40, 3 to 40, 40 to 1, 40 to 2, 40 to 3)) {
+            val picture = render {
+                val graphicsContext = LocalGraphicsContext.current
+                val painter = remember { BackdropBlurPainter(graphicsContext) }
+                Box(
+                    Modifier.size(w.dp, h.dp).drawBehind {
+                        painter.draw(this, 69f, BlurGradientType.verticalTopToBottom(), Color.Unspecified, Color.Unspecified) {
+                            drawRect(solid)
+                        }
+                    },
+                )
+            }
+            val pixel = picture.at(w / 2, h / 2)
+            val off = maxOf(
+                abs(pixel.red - solid.red),
+                abs(pixel.green - solid.green),
+                abs(pixel.blue - solid.blue),
+                abs(pixel.alpha - solid.alpha),
+            )
+            assertTrue(off <= 4 / 255f, "${w}x$h: off by ${off * 255} of 255 (alpha=${pixel.alpha})")
+        }
+    }
+
+    /** Colors that are mixed too late reach into the strong blur as streaks. */
+    @Test
+    fun strongColorsUnderAGradientLeaveNoStreaks() {
+        val colors = listOf(Color(0xFF2020D0), Color(0xFFD02060), Color(0xFF20C040), Color(0xFFE07020))
+        val picture = render {
+            val state = rememberBackdropBlurState()
+            Box(Modifier.size(200.dp, 100.dp)) {
+                Box(
+                    Modifier.fillMaxSize().backdropBlurSource(state).drawBehind {
+                        drawRect(Color(0xFFE4F0EC))
+                        for (i in 0 until 8) drawCircle(colors[i % colors.size], 10f, Offset(12f + i * 25, size.height * 3 / 4))
+                    },
+                )
+                Box(Modifier.fillMaxSize().backdropBlur(state, 119.dp, BlurGradientType.verticalTopToBottom { it * it * (3 - 2 * it) }))
+            }
+        }
+        val row = (30 until 170).map { picture.at(it, 6) }
+        val streaks = listOf(Color::red, Color::green, Color::blue).maxOf { c -> row.maxOf(c) - row.minOf(c) }
+        assertTrue(streaks <= 4 / 255f, "${streaks * 255} of 255")
     }
 
     /** A blur that skips pixels between its samples turns lines into faint stripes of its own. */

@@ -39,6 +39,24 @@ internal expect val blursGradientInOneEffect: Boolean
 /** Blurs a picture of [size] by [strongest] times what [fade] asks for at each pixel. The picture is drawn once. */
 internal expect fun gradientBlurEffect(strongest: Float, fade: BlurGradientType, size: IntSize): RenderEffect
 
+/**
+ * Whether [gradientBlurPasses] exists. Without it each level of a gradient is a layer of its own, which is blurred, cut and
+ * added in passes of its own. On a phone's GPU those cost more than the few pixels of a toolbar.
+ */
+internal expect val blursGradientInPasses: Boolean
+
+/**
+ * Two one-axis blur effects whose strength follows [fade], run in turn on a layer of size [small] for an area of [area].
+ * Each runs in its own layer so HWUI clipping or partial redraws never hide the input of the next pass.
+ */
+internal expect fun gradientBlurPasses(
+    strongest: Float,
+    lightest: Float,
+    fade: BlurGradientType,
+    area: IntSize,
+    small: IntSize,
+): Pair<RenderEffect, RenderEffect>
+
 /** Compose turns a blur radius into the standard deviation of its Gaussian this way on every platform. */
 internal fun blurSigma(radiusPx: Float): Float = SIGMA_PER_RADIUS * radiusPx + 0.5f
 

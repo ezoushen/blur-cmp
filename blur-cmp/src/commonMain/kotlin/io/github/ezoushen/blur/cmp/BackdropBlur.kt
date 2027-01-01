@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toIntSize
 import androidx.compose.ui.unit.toSize
+import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.log2
 import kotlin.math.pow
@@ -270,6 +271,8 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
     private var evenShifts: ShiftBlur? = null
     private val shifts = mutableListOf<ShiftBlur>()
     private val gradientEffect = LastValue<RenderEffect>()
+    private val gradientPasses = LastValue<Pair<RenderEffect, RenderEffect>>()
+    private val gradientMasks = LastValue<Pair<Brush, Brush>>()
     private val masks = LastValue<List<Brush>>()
     private val tintBrush = LastValue<Brush>()
 
@@ -328,7 +331,11 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
     ) {
         if (fade == null) {
             val blurred = if (hasBlurEffect) {
-                layer(0).apply { recordBlurred(this@drawBlurred, area, sigma, levels.single().scale, clip = true, source) }
+                layer(0).apply {
+                    blendMode = BlendMode.SrcOver
+                    compositingStrategy = CompositingStrategy.Auto
+                    recordBlurred(this@drawBlurred, area, sigma, levels.single().scale, clip = true, source)
+                }
             } else {
                 val shifts = evenShifts ?: ShiftBlur(graphicsContext).also { evenShifts = it }
                 shifts.record(this, area, sigma, clip = true, source)
@@ -337,14 +344,87 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         }
 
         if (blursGradientInOneEffect) {
+            val strongest = levels.first().sigma
+            if (blurRadius(strongest) == 0f) return source()
             val blurred = layer(0)
             blurred.renderEffect = gradientEffect.get(Triple(area, levels, fade)) {
-                gradientBlurEffect(levels.first().sigma, fade, area)
+                gradientBlurEffect(strongest, fade, area)
             }
             blurred.clip = true
+            blurred.compositingStrategy = CompositingStrategy.Auto
+            blurred.blendMode = BlendMode.SrcOver
             blurred.setRectOutline(size = area.toSize())
             blurred.record(size = area, block = source)
             return drawLayer(blurred)
+        }
+
+        if (blursGradientInPasses) {
+            val strongest = levels.first().sigma
+            if (blurRadius(strongest) == 0f) return source()
+            val lightest = minOf(MIN_BLUR_SIGMA, strongest)
+            val halvings = when {
+                strongest >= 4 * MIN_BLUR_SIGMA -> 2
+                strongest >= MIN_BLUR_SIGMA -> 1
+                else -> 0
+            }
+            val small = area.scaledBy(1f / (1 shl halvings))
+            val copyIndex = (halvings - 1).coerceAtLeast(0)
+            copies.record(this, area, 0..copyIndex, evenFor = null, source)
+            val (first, last) = gradientPasses.get(Triple(area, levels, fade)) {
+                gradientBlurPasses(strongest, lightest, fade, area, small)
+            }
+            val pass1 = layer(0)
+            pass1.renderEffect = first
+            pass1.clip = true
+            pass1.compositingStrategy = CompositingStrategy.Auto
+            pass1.blendMode = BlendMode.SrcOver
+            pass1.setRectOutline(size = small.toSize())
+            pass1.record(size = small) {
+                val input = copies[copyIndex]
+                stretched(from = input.size) { drawLayer(input) }
+            }
+            val pass2 = layer(1)
+            pass2.renderEffect = last
+            pass2.clip = true
+            pass2.compositingStrategy = CompositingStrategy.Auto
+            pass2.blendMode = BlendMode.SrcOver
+            pass2.setRectOutline(size = small.toSize())
+            pass2.record(size = small) { drawLayer(pass1) }
+
+            val (blurMask, sharpMask) = gradientMasks.get(Triple(area, levels, fade)) {
+                fade.brush(area.toSize()) { Color.Black.copy(alpha = (it * strongest / lightest).coerceIn(0f, 1f)) } to
+                    fade.brush(area.toSize()) { Color.Black.copy(alpha = 1f - (it * strongest / lightest).coerceIn(0f, 1f)) }
+            }
+            val blurredShare = layer(2)
+            blurredShare.renderEffect = null
+            blurredShare.clip = false
+            blurredShare.compositingStrategy = CompositingStrategy.Offscreen
+            blurredShare.blendMode = BlendMode.Plus
+            blurredShare.record(size = area) {
+                stretched(from = pass2.size) { drawLayer(pass2) }
+                drawRect(
+                    blurMask,
+                    topLeft = Offset(-1f, -1f),
+                    size = Size(size.width + 2, size.height + 2),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            val sum = layer(3)
+            sum.renderEffect = null
+            sum.clip = false
+            sum.compositingStrategy = CompositingStrategy.Offscreen
+            sum.blendMode = BlendMode.SrcOver
+            sum.record(size = area) {
+                drawLayer(copies[0])
+                drawRect(
+                    sharpMask,
+                    topLeft = Offset(-1f, -1f),
+                    size = Size(size.width + 2, size.height + 2),
+                    blendMode = BlendMode.DstIn,
+                )
+                drawLayer(blurredShare)
+            }
+            return drawLayer(sum)
         }
 
         // Each level counts where the gradient asks for about its strength. The shares add up to one everywhere, so
@@ -354,6 +434,7 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         sum.renderEffect = null
         sum.clip = false
         sum.compositingStrategy = CompositingStrategy.Offscreen
+        sum.blendMode = BlendMode.SrcOver
         val strongest = levels.first().sigma
         val masks = masks.get(Triple(area, levels, fade)) {
             levels.mapIndexed { i, level ->
@@ -362,10 +443,12 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         }
         if (blursReducedCopies) {
             val steps = if (hasBlurEffect) null else ShiftSteps(sigma)
-            copies.record(this, area, 0..(steps?.copied ?: halvings(levels.first().scale)), evenFor = steps?.halvings, source)
+            copies.record(this, area, 0..(steps?.copied ?: levels.maxOf { halvings(it.scale) }), evenFor = steps?.halvings, source)
         }
         levels.forEachIndexed { i, level ->
             val share = layer(2 * i + 1)
+            share.renderEffect = null
+            share.clip = false
             share.compositingStrategy = CompositingStrategy.Offscreen
             share.blendMode = BlendMode.Plus
             share.record(size = area.scaledBy(level.fadedAt)) {
@@ -533,6 +616,14 @@ internal fun BlurGradientType.brush(size: Size, color: (intensity: Float) -> Col
         )
     }
 }
+
+/**
+ * Whether a blur whose strength follows this gradient over [area] has to run down before it runs across. The first of the
+ * two passes has to go along the gradient and the last across it, where the strength stays the same. The other way round,
+ * colors are not yet mixed where the gradient is weak, and the strong blur draws them out into streaks.
+ */
+internal fun BlurGradientType.blursDownFirst(area: IntSize): Boolean =
+    this is BlurGradientType.Linear && abs(endY - startY) * area.height > abs(endX - startX) * area.width
 
 internal fun BlurGradientType.intensityAt(position: Float): Float {
     val (own, first, last) = when (this) {
