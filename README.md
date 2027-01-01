@@ -111,6 +111,7 @@ Box {
             background = Color.White.copy(alpha = 0.8f),  // under the blurred picture
             tint = Color.White.copy(alpha = 0.8f),        // over it, fading with the blur
             tintBlendMode = BlurBlendMode.Normal,         // how the tint combines with what is under it
+            gradientMode = GradientBlurMode.TwoPass,      // or Layered for streak-free strong radial gradients
         ),
     )
 }
@@ -136,7 +137,8 @@ Neither blurs where `isLayerBlurSupported` is false (Android 9 and older). The c
 ### Prewarming
 
 Call `PrewarmBlurOverlay()` once in the app's root composable. It does the slow one-time work while the app is idle:
-otherwise the first blur does it, and drops frames.
+otherwise the first blur does it, and drops frames. For gradient `backdropBlur`, it prewarms the default
+`GradientBlurMode.TwoPass` path (not opt-in `GradientBlurMode.Layered` on iOS or Android 13+).
 
 ## Configuration
 

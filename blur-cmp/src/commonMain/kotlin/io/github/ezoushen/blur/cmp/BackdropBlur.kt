@@ -100,6 +100,8 @@ fun Modifier.backdropBlurSource(state: BackdropBlurState): Modifier = this then 
  * @param background Drawn under the blurred picture, for a source that is itself see-through.
  * @param tint Drawn over it, fading where the blur does.
  * @param tintBlendMode How [tint] combines with the blurred picture and [background] under it.
+ * @param gradientMode How a [gradient] blur is drawn on iOS and Android 13+. Defaults to [GradientBlurMode.TwoPass];
+ *   choose [GradientBlurMode.Layered] to avoid axis-aligned streaking on strong radial gradients.
  *
  * Where [isLayerBlurSupported] is false, or the source is in another window, it draws none of these, only the content.
  */
@@ -110,7 +112,8 @@ fun Modifier.backdropBlur(
     background: Color = Color.Unspecified,
     tint: Color = Color.Unspecified,
     tintBlendMode: BlurBlendMode = BlurBlendMode.Normal,
-): Modifier = this then BackdropBlurElement(state, radius, gradient, background, tint, tintBlendMode)
+    gradientMode: GradientBlurMode = GradientBlurMode.TwoPass,
+): Modifier = this then BackdropBlurElement(state, radius, gradient, background, tint, tintBlendMode, gradientMode)
 
 private data class BackdropBlurSourceElement(val state: BackdropBlurState) :
     ModifierNodeElement<BackdropBlurSourceNode>() {
@@ -168,8 +171,9 @@ private data class BackdropBlurElement(
     val background: Color,
     val tint: Color,
     val tintBlendMode: BlurBlendMode,
+    val gradientMode: GradientBlurMode,
 ) : ModifierNodeElement<BackdropBlurNode>() {
-    override fun create() = BackdropBlurNode(state, radius, gradient, background, tint, tintBlendMode)
+    override fun create() = BackdropBlurNode(state, radius, gradient, background, tint, tintBlendMode, gradientMode)
 
     override fun update(node: BackdropBlurNode) {
         node.moveTo(state)
@@ -178,6 +182,7 @@ private data class BackdropBlurElement(
         node.background = background
         node.tint = tint
         node.tintBlendMode = tintBlendMode
+        node.gradientMode = gradientMode
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -187,6 +192,7 @@ private data class BackdropBlurElement(
         properties["background"] = background
         properties["tint"] = tint
         properties["tintBlendMode"] = tintBlendMode
+        properties["gradientMode"] = gradientMode
     }
 }
 
@@ -197,6 +203,7 @@ internal class BackdropBlurNode(
     var background: Color,
     var tint: Color,
     var tintBlendMode: BlurBlendMode,
+    var gradientMode: GradientBlurMode,
 ) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
     private var here: LayoutCoordinates? = null
 
@@ -257,7 +264,7 @@ internal class BackdropBlurNode(
             val painter = painter ?: BackdropBlurPainter(requireGraphicsContext()).also { painter = it }
             val mode = tintBlendMode.toComposeBlendMode()
             val exact = if (hasSurfaceView) ExactArea.of(size.toIntSize(), Rect(sourceOffset, picture.size.toSize())) else null
-            painter.draw(this, blurSigma(radius.toPx()), gradient, background, tint, mode, exact) {
+            painter.draw(this, blurSigma(radius.toPx()), gradient, background, tint, mode, exact, gradientMode) {
                 translate(sourceOffset.x, sourceOffset.y) { drawLayer(picture) }
             }
         }
@@ -294,17 +301,18 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         tint: Color,
         tintBlendMode: BlendMode = BlendMode.SrcOver,
         exact: ExactArea? = null,
+        gradientMode: GradientBlurMode = GradientBlurMode.TwoPass,
         source: DrawScope.() -> Unit,
     ) = with(scope) {
         clipRect {
             if (background.isSpecified) drawRect(background)
             val levels = blurLevels(sigma, progressive = gradient != null, step = if (exact == null) SIGMA_STEP else EXACT_SIGMA_STEP)
             if (exact == null) {
-                drawBlurred(size.toIntSize(), sigma, levels, gradient, source)
+                drawBlurred(size.toIntSize(), sigma, levels, gradient, gradientMode, source)
             } else {
                 val start = exact.start
                 translate(start.x.toFloat(), start.y.toFloat()) {
-                    drawBlurred(exact.size, sigma, levels.map { it.halvedAtMost(exact.halvings) }, gradient) {
+                    drawBlurred(exact.size, sigma, levels.map { it.halvedAtMost(exact.halvings) }, gradient, gradientMode) {
                         translate(-start.x.toFloat(), -start.y.toFloat()) { source() }
                     }
                 }
@@ -327,6 +335,7 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         sigma: Float,
         levels: List<BlurLevel>,
         fade: BlurGradientType?,
+        gradientMode: GradientBlurMode,
         source: DrawScope.() -> Unit,
     ) {
         if (fade == null) {
@@ -343,9 +352,9 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
             return stretched(from = blurred.size, to = area.toSize()) { drawLayer(blurred) }
         }
 
-        if (blursGradientInOneEffect) {
+        if (gradientMode == GradientBlurMode.TwoPass && blursGradientInOneEffect) {
             val strongest = levels.first().sigma
-            if (blurRadius(strongest) == 0f) return source()
+            if (blurRadius(strongest) == 0f) return drawIsolated(area, source)
             val blurred = layer(0)
             blurred.renderEffect = gradientEffect.get(Triple(area, levels, fade)) {
                 gradientBlurEffect(strongest, fade, area)
@@ -358,9 +367,9 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
             return drawLayer(blurred)
         }
 
-        if (blursGradientInPasses) {
+        if (gradientMode == GradientBlurMode.TwoPass && blursGradientInPasses) {
             val strongest = levels.first().sigma
-            if (blurRadius(strongest) == 0f) return source()
+            if (blurRadius(strongest) == 0f) return drawIsolated(area, source)
             val lightest = minOf(MIN_BLUR_SIGMA, strongest)
             val halvings = when {
                 strongest >= 4 * MIN_BLUR_SIGMA -> 2
@@ -455,7 +464,11 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
                 val picture = if (blursReducedCopies) copyFor(area, level.scale) else source
                 if (level.sigma > 0f) {
                     val blurred = if (hasBlurEffect) {
-                        layer(2 * i + 2).also { it.recordBlurred(this, area, level.sigma, level.scale, clip = true, picture) }
+                        layer(2 * i + 2).also {
+                            it.compositingStrategy = CompositingStrategy.Auto
+                            it.blendMode = BlendMode.SrcOver
+                            it.recordBlurred(this, area, level.sigma, level.scale, clip = true, picture)
+                        }
                     } else {
                         shifts(i).record(this, copies, level.sigma, clip = true)
                     }
@@ -473,9 +486,22 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
             }
         }
         sum.record(size = area) {
-            levels.indices.map { layer(2 * it + 1) }.forEach { share -> stretched(from = share.size) { drawLayer(share) } }
+            // Draw the sharp level first so HWUI visits copies[0] before any blurred level and expands partial damage
+            // across each blurred level's offscreen surface.
+            levels.indices.reversed().map { layer(2 * it + 1) }.forEach { share -> stretched(from = share.size) { drawLayer(share) } }
         }
         drawLayer(sum)
+    }
+
+    /** Draws [source] into its own offscreen layer so blend modes inside it cannot act on what lies beneath. */
+    private fun DrawScope.drawIsolated(area: IntSize, source: DrawScope.() -> Unit) {
+        val isolated = layer(0)
+        isolated.renderEffect = null
+        isolated.clip = false
+        isolated.compositingStrategy = CompositingStrategy.Offscreen
+        isolated.blendMode = BlendMode.SrcOver
+        isolated.record(size = area, block = source)
+        drawLayer(isolated)
     }
 
     /**
@@ -620,7 +646,8 @@ internal fun BlurGradientType.brush(size: Size, color: (intensity: Float) -> Col
 /**
  * Whether a blur whose strength follows this gradient over [area] has to run down before it runs across. The first of the
  * two passes has to go along the gradient and the last across it, where the strength stays the same. The other way round,
- * colors are not yet mixed where the gradient is weak, and the strong blur draws them out into streaks.
+ * colors are not yet mixed where the gradient is weak, and the strong blur draws them out into streaks. A radial gradient
+ * varies in every direction, so callers that want streak-free strong radial blurs can opt into [GradientBlurMode.Layered].
  */
 internal fun BlurGradientType.blursDownFirst(area: IntSize): Boolean =
     this is BlurGradientType.Linear && abs(endY - startY) * area.height > abs(endX - startX) * area.width

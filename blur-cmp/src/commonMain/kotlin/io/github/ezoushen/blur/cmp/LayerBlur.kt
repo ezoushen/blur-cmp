@@ -40,14 +40,17 @@ internal expect val blursGradientInOneEffect: Boolean
 internal expect fun gradientBlurEffect(strongest: Float, fade: BlurGradientType, size: IntSize): RenderEffect
 
 /**
- * Whether [gradientBlurPasses] exists. Without it each level of a gradient is a layer of its own, which is blurred, cut and
- * added in passes of its own. On a phone's GPU those cost more than the few pixels of a toolbar.
+ * Whether [gradientBlurPasses] exists. Without it, and without [blursGradientInOneEffect], each level of a gradient is
+ * a layer of its own, which is blurred, cut and added in passes of its own. On a phone's GPU those cost more than the
+ * few pixels of a toolbar.
  */
 internal expect val blursGradientInPasses: Boolean
 
 /**
- * Two one-axis blur effects whose strength follows [fade], run in turn on a layer of size [small] for an area of [area].
- * Each runs in its own layer so HWUI clipping or partial redraws never hide the input of the next pass.
+ * Two one-axis blur effects run in turn on a layer of size [small] for an area of [area]. [strongest] and [lightest]
+ * are sigmas in pixels of [area]: the strength follows [fade] scaled by [strongest] and never falls below [lightest],
+ * so the caller mixes the sharp picture back in where [fade] asks for less. Each runs in its own layer so HWUI
+ * clipping or partial redraws never hide the input of the next pass.
  */
 internal expect fun gradientBlurPasses(
     strongest: Float,

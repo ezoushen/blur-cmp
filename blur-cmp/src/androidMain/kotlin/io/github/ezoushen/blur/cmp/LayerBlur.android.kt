@@ -45,9 +45,11 @@ internal actual fun gradientBlurPasses(
     }
 
 /**
- * Two one-axis blur effects whose strength follows [fade], each run on its own layer of size [small]. Keeping each pass
- * in a layer of its own avoids chaining runtime shaders: HWUI clips chained runtime shaders to the visible or damaged
- * rectangle, which would hide pixels the next pass reads.
+ * Two one-axis blur effects run in turn on separate layers of size [small] for an area of `area`. `strongest` and
+ * `lightest` are sigmas in pixels of `area`: the blur strength follows `fade` scaled by `strongest` and floors at
+ * `lightest`, leaving the caller to mix in the sharp picture below `lightest`. Keeping each pass in a layer of its own
+ * avoids chaining runtime shaders: HWUI clips chained runtime shaders to the visible or damaged rectangle, which would
+ * hide pixels the next pass reads.
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private object GradientBlur {

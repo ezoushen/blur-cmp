@@ -95,7 +95,7 @@ private val copier by lazy {
         half4 main(float2 at) {
             float2 pad = min(float2(shrink / 2), size / 2);
             float2 middle = clamp(at * shrink, pad, size - pad);
-            float2 near = min(float2(shrink / 4), max(size / 2 - 0.5, float2(0)));
+            float2 near = min(float2(shrink / 4), max(min(size / 4, size / 2 - 0.5), float2(0)));
             return (picture.eval(middle + float2(-near.x, -near.y)) +
                 picture.eval(middle + float2(near.x, -near.y)) +
                 picture.eval(middle + float2(-near.x, near.y)) +

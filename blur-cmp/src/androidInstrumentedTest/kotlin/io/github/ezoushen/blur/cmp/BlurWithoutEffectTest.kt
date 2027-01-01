@@ -69,7 +69,9 @@ class BlurWithoutEffectTest : FrameTest() {
                     source.record { drawRect(Color.Black) }
                 }
             }
-            assertNear(0f, red(drawn(), WIDTH / 2), 4f, "blur $i, the frame its source turned black in")
+            val turnedBlack = drawn()
+            assertNear(0f, red(turnedBlack, WIDTH / 2), 4f, "blur $i, the frame its source turned black in")
+            assertTrue((turnedBlack.getPixel(WIDTH / 2, HEIGHT / 2) ushr 24) >= 251, "blur $i went transparent")
         }
     }
 
