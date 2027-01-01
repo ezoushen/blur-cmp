@@ -120,7 +120,7 @@ private val blurrer by lazy {
         uniform float2 sigmas;
         half4 main(float2 at) {
             float sigma = max(strength.eval(at * shrink).r * sigmas.x, sigmas.y);
-            float4 sum = picture.eval(at);
+            float4 sum = picture.eval(clamp(at, float2(0.5), size - 0.5));
             float weights = 1;
             for (float near = 1; near < $FARTHEST; near += 2) {
                 if (near > $REACH_IN_SIGMAS * sigma) break;
