@@ -362,7 +362,7 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         }
         if (blursReducedCopies) {
             val steps = if (hasBlurEffect) null else ShiftSteps(sigma)
-            copies.record(this, area, 0..(steps?.copied ?: halvings(levels.first().scale)), evenFor = steps?.halvings, source)
+            copies.record(this, area, 0..(steps?.copied ?: levels.maxOf { halvings(it.scale) }), evenFor = steps?.halvings, source)
         }
         levels.forEachIndexed { i, level ->
             val share = layer(2 * i + 1)

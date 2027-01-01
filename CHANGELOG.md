@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- fix(android): a `backdropBlur` with a gradient and a light blur, a radius of about 2.5 to 5 dp, no longer crashes the app.
+  Where a stronger blur was drawn before, it showed an old picture instead. Both began with 0.12.0
 - perf(ios): a `backdropBlur` with a gradient draws what is under it once. Before, it did so two to six times, more often
   the stronger the blur. An app with a list that scrolls under such a bar takes about half the GPU time per frame on an
   iPhone 15. The blur now gets stronger from pixel to pixel instead of mixing a few fixed strengths, so it looks very
