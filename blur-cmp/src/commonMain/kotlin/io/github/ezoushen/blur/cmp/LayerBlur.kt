@@ -3,6 +3,7 @@ package io.github.ezoushen.blur.cmp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
@@ -28,6 +29,15 @@ internal expect val blursWithoutEffect: Boolean
  * own size. Skia on iOS works out the effect at the size it ends up on screen, and shrinks the work itself.
  */
 internal expect val blursReducedCopies: Boolean
+
+/**
+ * Whether [gradientBlurEffect] exists. Skia on iOS has no use for the reduced copies a gradient shares on Android, so each
+ * level would draw the whole source again, blur it, and be cut and added in passes of its own.
+ */
+internal expect val blursGradientInOneEffect: Boolean
+
+/** Blurs a picture of [size] by [strongest] times what [fade] asks for at each pixel. The picture is drawn once. */
+internal expect fun gradientBlurEffect(strongest: Float, fade: BlurGradientType, size: IntSize): RenderEffect
 
 /** Compose turns a blur radius into the standard deviation of its Gaussian this way on every platform. */
 internal fun blurSigma(radiusPx: Float): Float = SIGMA_PER_RADIUS * radiusPx + 0.5f

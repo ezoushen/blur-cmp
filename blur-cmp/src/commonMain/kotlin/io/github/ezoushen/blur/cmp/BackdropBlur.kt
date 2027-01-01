@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -268,6 +269,7 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
     private val copies = HalvedCopies(graphicsContext)
     private var evenShifts: ShiftBlur? = null
     private val shifts = mutableListOf<ShiftBlur>()
+    private val gradientEffect = LastValue<RenderEffect>()
     private val masks = LastValue<List<Brush>>()
     private val tintBrush = LastValue<Brush>()
 
@@ -332,6 +334,17 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
                 shifts.record(this, area, sigma, clip = true, source)
             }
             return stretched(from = blurred.size, to = area.toSize()) { drawLayer(blurred) }
+        }
+
+        if (blursGradientInOneEffect) {
+            val blurred = layer(0)
+            blurred.renderEffect = gradientEffect.get(Triple(area, levels, fade)) {
+                gradientBlurEffect(levels.first().sigma, fade, area)
+            }
+            blurred.clip = true
+            blurred.setRectOutline(size = area.toSize())
+            blurred.record(size = area, block = source)
+            return drawLayer(blurred)
         }
 
         // Each level counts where the gradient asks for about its strength. The shares add up to one everywhere, so
@@ -536,4 +549,4 @@ internal fun BlurGradientType.intensityAt(position: Float): Float {
 }
 
 /** Enough to follow the blur levels' shares, which bend where the gradient passes from one level to the next. */
-private const val GRADIENT_STOPS = 33
+internal const val GRADIENT_STOPS = 33
