@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.RenderNode
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
@@ -48,13 +49,17 @@ class GradientInOneEffectTest : FrameTest() {
             usesOneEffect = true
             var worst = 0
             var total = 0L
-            for (x in 0 until WIDTH step 3) for (y in 0 until HEIGHT step 3) {
+            val step = if (sigma < MIN_BLUR_SIGMA) 1 else 3
+            var count = 0
+            for (x in 0 until WIDTH step step) for (y in 0 until HEIGHT step step) {
                 val off = CHANNELS.maxOf { abs((one.getPixel(x, y) shr it and 255) - (layered.getPixel(x, y) shr it and 255)) }
                 worst = maxOf(worst, off)
                 total += off
+                count++
             }
-            val mean = total / (WIDTH / 3 * (HEIGHT / 3)).toFloat()
-            assertTrue(worst <= 24 && mean <= 3, "gradient $i, sigma $sigma, alpha $alpha: off by $worst, $mean on average")
+            val mean = total / count.toFloat()
+            val limit = if (sigma < MIN_BLUR_SIGMA) 8 else 24
+            assertTrue(worst <= limit && mean <= 3, "gradient $i, sigma $sigma, alpha $alpha: off by $worst, $mean on average")
         }
     }
 
@@ -162,11 +167,29 @@ class GradientInOneEffectTest : FrameTest() {
         }
     }
 
+    /** At radius 0, a gradient blur must still isolate blend modes inside its source from the background beneath it. */
+    @Test
+    fun aRadiusZeroGradientIsolatesBlendModesInItsSource() {
+        val background = Color(0xFF406080)
+        lateinit var painter: BackdropBlurPainter
+        instrumentation.runOnMainSync { painter = BackdropBlurPainter(graphicsContext) }
+        val picture = frame {
+            painter.draw(this, blurSigma(0f), BlurGradientType.verticalTopToBottom(), background, Color.Unspecified) {
+                drawRect(Color.Transparent, blendMode = BlendMode.Clear)
+            }
+        }
+        instrumentation.runOnMainSync(painter::release)
+        val pixel = picture.getPixel(WIDTH / 2, HEIGHT / 2)
+        val expected = 0xFF406080.toInt()
+        val off = CHANNELS.maxOf { abs((pixel shr it and 255) - (expected shr it and 255)) }
+        assertTrue(off <= 4, "radius 0 Clear punched through background: got 0x${pixel.toUInt().toString(16)}, off by $off")
+    }
+
     /** Colors that are mixed too late reach into the strong blur as streaks. */
     @Test
     fun strongColorsLeaveNoStreaks() {
         val picture = blurred(sigma = 120f, BlurGradientType.verticalTopToBottom { it * it * (3 - 2 * it) }, alpha = 1f)
-        val row = (60 until WIDTH - 60).map { picture.getPixel(it, 10) }
+        val row = (60 until WIDTH - 60).map { picture.getPixel(it, 150) }
         val streaks = CHANNELS.take(3).maxOf { c -> row.maxOf { it shr c and 255 } - row.minOf { it shr c and 255 } }
         assertTrue(streaks <= 4, "$streaks of 255")
     }
@@ -181,7 +204,8 @@ class GradientInOneEffectTest : FrameTest() {
 
     private fun DrawScope.dots(alpha: Float) {
         drawRect(Color(0xFFE4F0EC), alpha = alpha)
-        drawRect(Color.Black, Offset(0f, size.height / 2), Size(size.width, 1f), alpha = alpha)
+        // Integer-pixel 1 px line so half-size downsampling softens it noticeably at light sigmas across all three gradients.
+        drawRect(Color.Black, Offset(0f, (HEIGHT / 2).toFloat()), Size(size.width, 1f), alpha = alpha)
         for (i in 0 until 12) drawCircle(COLORS[i % COLORS.size], radius = 20f, Offset(25f + i * 50, size.height - 50), alpha = alpha)
     }
 

@@ -345,7 +345,7 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
 
         if (blursGradientInOneEffect) {
             val strongest = levels.first().sigma
-            if (blurRadius(strongest) == 0f) return source()
+            if (blurRadius(strongest) == 0f) return drawIsolated(area, source)
             val blurred = layer(0)
             blurred.renderEffect = gradientEffect.get(Triple(area, levels, fade)) {
                 gradientBlurEffect(strongest, fade, area)
@@ -360,7 +360,7 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
 
         if (blursGradientInPasses) {
             val strongest = levels.first().sigma
-            if (blurRadius(strongest) == 0f) return source()
+            if (blurRadius(strongest) == 0f) return drawIsolated(area, source)
             val lightest = minOf(MIN_BLUR_SIGMA, strongest)
             val halvings = when {
                 strongest >= 4 * MIN_BLUR_SIGMA -> 2
@@ -478,6 +478,17 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
             levels.indices.reversed().map { layer(2 * it + 1) }.forEach { share -> stretched(from = share.size) { drawLayer(share) } }
         }
         drawLayer(sum)
+    }
+
+    /** Draws [source] into its own offscreen layer so blend modes inside it cannot act on what lies beneath. */
+    private fun DrawScope.drawIsolated(area: IntSize, source: DrawScope.() -> Unit) {
+        val isolated = layer(0)
+        isolated.renderEffect = null
+        isolated.clip = false
+        isolated.compositingStrategy = CompositingStrategy.Offscreen
+        isolated.blendMode = BlendMode.SrcOver
+        isolated.record(size = area, block = source)
+        drawLayer(isolated)
     }
 
     /**

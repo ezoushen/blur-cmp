@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -280,9 +281,8 @@ class LayerBlurDrawingTest {
                         Modifier.fillMaxSize().backdropBlurSource(state).alpha(alpha).then(halves).drawBehind {
                             drawStripes()
                             // One pixel tall so half-size downsampling softens it noticeably at light radii, across
-                            // both the strong band of linear gradients and the centre of radial ones.
+                            // the strong band of all three gradients.
                             drawRect(Color.Black, Offset(0f, 8f), Size(size.width, 1f))
-                            drawRect(Color.Black, Offset(0f, 36f), Size(size.width, 1f))
                         },
                     )
                     Box(Modifier.size(200.dp, 72.dp).backdropBlur(state, radius.dp, gradient))
@@ -328,6 +328,49 @@ class LayerBlurDrawingTest {
             )
             assertTrue(off <= 4 / 255f, "${w}x$h: off by ${off * 255} of 255 (alpha=${pixel.alpha})")
         }
+    }
+
+    /** At 3 px thick under a quarter-size copy, the middle pixel must still contribute instead of being skipped. */
+    @Test
+    fun aThreePixelElementUnderAGradientKeepsItsMiddlePixel() {
+        fun check(width: Int, height: Int, linePos: Offset, lineSize: Size) {
+            val picture = render {
+                val graphicsContext = LocalGraphicsContext.current
+                val painter = remember { BackdropBlurPainter(graphicsContext) }
+                Box(
+                    Modifier.size(width.dp, height.dp).drawBehind {
+                        painter.draw(this, 69f, BlurGradientType.verticalTopToBottom(), Color.Unspecified, Color.Unspecified) {
+                            drawRect(Color.White)
+                            drawRect(Color.Black, linePos, lineSize)
+                        }
+                    },
+                )
+            }
+            val pixel = picture.at(width / 2, height / 2)
+            assertTrue(pixel.red < 0.9f, "${width}x$height middle pixel was skipped: $pixel")
+        }
+        check(3, 40, Offset(1f, 0f), Size(1f, 40f))
+        check(40, 3, Offset(0f, 1f), Size(40f, 1f))
+    }
+
+    /** At radius 0, a gradient blur must still isolate blend modes inside its source from the background beneath it. */
+    @Test
+    fun aRadiusZeroGradientIsolatesBlendModesInItsSource() {
+        val background = Color(0xFF406080)
+        val picture = render {
+            val graphicsContext = LocalGraphicsContext.current
+            val painter = remember { BackdropBlurPainter(graphicsContext) }
+            Box(
+                Modifier.size(40.dp, 40.dp).drawBehind {
+                    painter.draw(this, blurSigma(0f), BlurGradientType.verticalTopToBottom(), background, Color.Unspecified) {
+                        drawRect(Color.Transparent, blendMode = BlendMode.Clear)
+                    }
+                },
+            )
+        }
+        val pixel = picture.at(20, 20)
+        assertColor(background, pixel, "radius 0 Clear punched through background")
+        assertTrue(pixel.alpha > 0.99f, "radius 0 Clear lowered alpha: ${pixel.alpha}")
     }
 
     /** Colors that are mixed too late reach into the strong blur as streaks. */

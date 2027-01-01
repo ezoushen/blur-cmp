@@ -142,7 +142,9 @@ class LayerBlurTest {
     fun aBlurRunsAlongItsGradientFirst() {
         val bar = IntSize(1000, 100)
         assertTrue(BlurGradientType.verticalTopToBottom().blursDownFirst(bar))
+        assertTrue(BlurGradientType.Linear(startX = 0f, startY = 1f, endX = 0f, endY = 0f).blursDownFirst(bar))
         assertFalse(BlurGradientType.Linear(startX = 0f, startY = 0.5f, endX = 1f, endY = 0.5f).blursDownFirst(bar))
+        assertFalse(BlurGradientType.Linear(startX = 1f, startY = 0.5f, endX = 0f, endY = 0.5f).blursDownFirst(bar))
         // From corner to corner of a wide bar, the strength changes mostly across in pixels.
         assertFalse(BlurGradientType.Linear(startX = 0f, startY = 0f, endX = 1f, endY = 1f).blursDownFirst(bar))
     }
