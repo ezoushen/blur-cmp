@@ -279,7 +279,9 @@ class LayerBlurDrawingTest {
                     Box(
                         Modifier.fillMaxSize().backdropBlurSource(state).alpha(alpha).then(halves).drawBehind {
                             drawStripes()
-                            // One pixel tall so half-size downsampling softens it noticeably at light radii.
+                            // One pixel tall so half-size downsampling softens it noticeably at light radii, across
+                            // both the strong band of linear gradients and the centre of radial ones.
+                            drawRect(Color.Black, Offset(0f, 8f), Size(size.width, 1f))
                             drawRect(Color.Black, Offset(0f, 36f), Size(size.width, 1f))
                         },
                     )
