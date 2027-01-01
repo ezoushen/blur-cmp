@@ -272,7 +272,7 @@ class LayerBlurDrawingTest {
             BlurGradientType.verticalTopToBottom { it * it * (3 - 2 * it) },
             BlurGradientType.spotlight(),
         )
-        for ((i, gradient) in gradients.withIndex()) for (radius in listOf(4, 12, 43)) for (alpha in listOf(1f, 0.5f)) {
+        for ((i, gradient) in gradients.withIndex()) for (radius in listOf(0, 1, 2, 3, 4, 12, 43)) for (alpha in listOf(1f, 0.5f)) {
             fun picture() = render {
                 val state = rememberBackdropBlurState()
                 Box(Modifier.fillMaxSize().background(Color.White)) {
@@ -291,6 +291,33 @@ class LayerBlurDrawingTest {
             }
             val mean = (0 until 200).sumOf { x -> (0 until 72).sumOf { y -> abs(one.at(x, y).red - layered.at(x, y).red).toDouble() } } / (200 * 72)
             assertTrue(worst <= 15 / 255f && mean <= 3 / 255f, "gradient $i, radius $radius, alpha $alpha: off by ${worst * 255}, ${mean * 255} on average")
+        }
+    }
+
+    /** Elements 1 to 3 px wide or high must stay solid instead of turning see-through. */
+    @Test
+    fun aTinyElementUnderAGradientStaysSolid() {
+        val solid = Color(0xFF204080)
+        for ((w, h) in listOf(1 to 40, 2 to 40, 3 to 40, 40 to 1, 40 to 2, 40 to 3)) {
+            val picture = render {
+                val graphicsContext = LocalGraphicsContext.current
+                val painter = remember { BackdropBlurPainter(graphicsContext) }
+                Box(
+                    Modifier.size(w.dp, h.dp).drawBehind {
+                        painter.draw(this, 69f, BlurGradientType.verticalTopToBottom(), Color.Unspecified, Color.Unspecified) {
+                            drawRect(solid)
+                        }
+                    },
+                )
+            }
+            val pixel = picture.at(w / 2, h / 2)
+            val off = maxOf(
+                abs(pixel.red - solid.red),
+                abs(pixel.green - solid.green),
+                abs(pixel.blue - solid.blue),
+                abs(pixel.alpha - solid.alpha),
+            )
+            assertTrue(off <= 4 / 255f, "${w}x$h: off by ${off * 255} of 255 (alpha=${pixel.alpha})")
         }
     }
 

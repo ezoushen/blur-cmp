@@ -344,9 +344,11 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
         }
 
         if (blursGradientInOneEffect) {
+            val strongest = levels.first().sigma
+            if (blurRadius(strongest) == 0f) return source()
             val blurred = layer(0)
             blurred.renderEffect = gradientEffect.get(Triple(area, levels, fade)) {
-                gradientBlurEffect(levels.first().sigma, fade, area)
+                gradientBlurEffect(strongest, fade, area)
             }
             blurred.clip = true
             blurred.compositingStrategy = CompositingStrategy.Auto
