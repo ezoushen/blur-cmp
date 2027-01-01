@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- perf(ios): a `backdropBlur` with a gradient draws what is under it once. Before, it did so two to six times, more often
+  the stronger the blur. An app with a list that scrolls under such a bar takes about half the GPU time per frame on an
+  iPhone 15. The blur now gets stronger from pixel to pixel instead of mixing a few fixed strengths, so it looks very
+  slightly different
+
 ## [0.15.0] — 2026-12-28
 
 - perf(ios): a `BlurOverlay` follows `downsampleFactor`, which only Android did before. A light blur, such as at the start

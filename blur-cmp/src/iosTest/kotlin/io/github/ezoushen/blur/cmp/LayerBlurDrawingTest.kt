@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -239,6 +240,79 @@ class LayerBlurDrawingTest {
             } finally {
                 scene.close()
             }
+        }
+    }
+
+    @Test
+    fun theSourceIsDrawnOnceHoweverManyLevelsAGradientHas() {
+        for (sigma in listOf(MIN_BLUR_SIGMA, 12f, 69f, 130f)) {
+            var draws = 0
+            render {
+                val graphicsContext = LocalGraphicsContext.current
+                val painter = remember { BackdropBlurPainter(graphicsContext) }
+                Box(
+                    Modifier.fillMaxSize().drawBehind {
+                        draws = 0
+                        painter.draw(this, sigma, BlurGradientType.verticalTopToBottom(), Color.Unspecified, Color.Unspecified) {
+                            draws++
+                            drawRect(Color.Red)
+                        }
+                    },
+                )
+            }
+            assertEquals(1, draws, "at sigma $sigma")
+        }
+    }
+
+    /** Not exactly the same: between two levels the layers mix a lighter and a stronger blur instead of one in between. */
+    @Test
+    fun aGradientLooksTheSameAsWithALayerForEachLevel() {
+        val gradients = listOf(
+            BlurGradientType.verticalTopToBottom(),
+            BlurGradientType.verticalTopToBottom { it * it * (3 - 2 * it) },
+            BlurGradientType.spotlight(),
+        )
+        for ((i, gradient) in gradients.withIndex()) for (radius in listOf(4, 12, 43)) for (alpha in listOf(1f, 0.5f)) {
+            fun picture() = render {
+                val state = rememberBackdropBlurState()
+                Box(Modifier.fillMaxSize().background(Color.White)) {
+                    Box(Modifier.fillMaxSize().backdropBlurSource(state).alpha(alpha).then(halves).drawBehind { drawStripes() })
+                    Box(Modifier.size(200.dp, 72.dp).backdropBlur(state, radius.dp, gradient))
+                }
+            }
+            val one = picture()
+            usesOneEffect = false
+            val layered = try { picture() } finally { usesOneEffect = true }
+            val worst = (0 until 200).maxOf { x ->
+                (0 until 72).maxOf { y ->
+                    val (a, b) = one.at(x, y) to layered.at(x, y)
+                    maxOf(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue), abs(a.alpha - b.alpha))
+                }
+            }
+            val mean = (0 until 200).sumOf { x -> (0 until 72).sumOf { y -> abs(one.at(x, y).red - layered.at(x, y).red).toDouble() } } / (200 * 72)
+            assertTrue(worst <= 15 / 255f && mean <= 3 / 255f, "gradient $i, radius $radius, alpha $alpha: off by ${worst * 255}, ${mean * 255} on average")
+        }
+    }
+
+    /** A blur that skips pixels between its samples turns lines into faint stripes of its own. */
+    @Test
+    fun aStrongGradientBlurLeavesNoStripes() {
+        for (radius in listOf(43, 129, 240)) for (period in 3..60 step 3) {
+            val picture = render {
+                val state = rememberBackdropBlurState()
+                Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier.fillMaxSize().backdropBlurSource(state).drawBehind {
+                            drawRect(Color.White)
+                            for (x in 0 until 200 step period) drawRect(Color.Black, Offset(x.toFloat(), 0f), Size(2f, size.height))
+                        },
+                    )
+                    Box(Modifier.fillMaxSize().backdropBlur(state, radius.dp, BlurGradientType.verticalTopToBottom()))
+                }
+            }
+            // What is left between neighbours once the blur's own slow change is taken off.
+            val stripes = (20 until 180).maxOf { x -> abs(picture.at(x - 4, 4).red - 2 * picture.at(x, 4).red + picture.at(x + 4, 4).red) }
+            assertTrue(stripes <= 4 / 255f, "radius $radius, a line every $period: ${stripes * 255} of 255")
         }
     }
 
