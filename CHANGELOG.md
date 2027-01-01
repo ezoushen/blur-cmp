@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.16.0] — 2027-01-02
+
 - feat: `backdropBlur` takes a `gradientMode` (`GradientBlurMode.TwoPass`, the default, or `GradientBlurMode.Layered`)
   so apps using strong radial gradients on iOS or Android 13+ can opt into the layered path to avoid axis-aligned
   streaking. A library compiled against 0.15 that calls `backdropBlur` has to be compiled again
