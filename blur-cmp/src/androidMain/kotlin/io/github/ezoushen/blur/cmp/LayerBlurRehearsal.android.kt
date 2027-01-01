@@ -154,16 +154,23 @@ private class LayerBlurParts(private val graphicsContext: GraphicsContext, shape
         }
     }
 
-    private fun gradientPass(): DrawScope.() -> Unit = layer(picture = plain).also {
-        val small = LayerBlurRehearsal.SIZE.scaledBy(0.25f)
-        layers.last().renderEffect = gradientBlurPasses(
-            MIN_BLUR_SIGMA,
-            MIN_BLUR_SIGMA,
-            BlurGradientType.verticalTopToBottom(),
-            LayerBlurRehearsal.SIZE,
-            small,
-        ).first
-        layers.last().clip = true
+    private fun gradientPass(): DrawScope.() -> Unit {
+        val layer = graphicsContext.createGraphicsLayer().also(layers::add)
+        layer.compositingStrategy = CompositingStrategy.Offscreen
+        layer.clip = true
+        return {
+            val area = size.toIntSize()
+            val small = area.scaledBy(0.25f)
+            layer.renderEffect = gradientBlurPasses(
+                MIN_BLUR_SIGMA,
+                MIN_BLUR_SIGMA,
+                BlurGradientType.verticalTopToBottom(),
+                area,
+                small,
+            ).first
+            layer.record(size = small) { plain() }
+            stretched(from = layer.size) { drawLayer(layer) }
+        }
     }
 
     private fun blurred(radiusX: Float, radiusY: Float, edge: TileMode) = layer(picture = plain).also {

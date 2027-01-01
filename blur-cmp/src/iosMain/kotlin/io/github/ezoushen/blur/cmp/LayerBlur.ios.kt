@@ -36,9 +36,10 @@ internal actual fun gradientBlurPasses(
 ): Pair<RenderEffect, RenderEffect> = error("iOS blurs a gradient in one effect")
 
 /**
- * One blur whose strength follows [fade], run on a copy up to a quarter of the size. The copy, a pass down and a pass
- * across and the mix with the sharp picture are all the passes it takes, however strong it is. The GPU of a phone spends
- * far more on starting a pass than on the pixels of one this small.
+ * One blur whose strength follows [fade], run on a copy shrunk by up to four times (or at full size for the lightest
+ * blurs). At most four passes — an optional copy, a pass down, a pass across and the mix with the sharp picture — are
+ * all it takes, however strong it is. The GPU of a phone spends far more on starting a pass than on the pixels of one
+ * this small.
  */
 internal actual fun gradientBlurEffect(strongest: Float, fade: BlurGradientType, size: IntSize): RenderEffect {
     val lightest = minOf(MIN_BLUR_SIGMA, strongest)
@@ -95,10 +96,10 @@ private val copier by lazy {
             float2 pad = min(float2(shrink / 2), size / 2);
             float2 middle = clamp(at * shrink, pad, size - pad);
             float2 near = min(float2(shrink / 4), max(size / 2 - 0.5, float2(0)));
-            return (picture.eval(clamp(middle + float2(-near.x, -near.y), float2(0.5), size - 0.5)) +
-                picture.eval(clamp(middle + float2(near.x, -near.y), float2(0.5), size - 0.5)) +
-                picture.eval(clamp(middle + float2(-near.x, near.y), float2(0.5), size - 0.5)) +
-                picture.eval(clamp(middle + float2(near.x, near.y), float2(0.5), size - 0.5))) / 4;
+            return (picture.eval(middle + float2(-near.x, -near.y)) +
+                picture.eval(middle + float2(near.x, -near.y)) +
+                picture.eval(middle + float2(-near.x, near.y)) +
+                picture.eval(middle + float2(near.x, near.y))) / 4;
         }
         """,
     )

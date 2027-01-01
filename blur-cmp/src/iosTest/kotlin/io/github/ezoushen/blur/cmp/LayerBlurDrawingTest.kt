@@ -276,7 +276,13 @@ class LayerBlurDrawingTest {
             fun picture() = render {
                 val state = rememberBackdropBlurState()
                 Box(Modifier.fillMaxSize().background(Color.White)) {
-                    Box(Modifier.fillMaxSize().backdropBlurSource(state).alpha(alpha).then(halves).drawBehind { drawStripes() })
+                    Box(
+                        Modifier.fillMaxSize().backdropBlurSource(state).alpha(alpha).then(halves).drawBehind {
+                            drawStripes()
+                            // One pixel tall so half-size downsampling softens it noticeably at light radii.
+                            drawRect(Color.Black, Offset(0f, 36f), Size(size.width, 1f))
+                        },
+                    )
                     Box(Modifier.size(200.dp, 72.dp).backdropBlur(state, radius.dp, gradient))
                 }
             }
