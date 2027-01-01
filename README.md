@@ -111,6 +111,7 @@ Box {
             background = Color.White.copy(alpha = 0.8f),  // under the blurred picture
             tint = Color.White.copy(alpha = 0.8f),        // over it, fading with the blur
             tintBlendMode = BlurBlendMode.Normal,         // how the tint combines with what is under it
+            gradientMode = GradientBlurMode.TwoPass,      // or Layered for streak-free strong radial/diagonal gradients
         ),
     )
 }

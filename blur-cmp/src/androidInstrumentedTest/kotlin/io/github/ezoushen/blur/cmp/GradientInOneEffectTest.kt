@@ -194,6 +194,45 @@ class GradientInOneEffectTest : FrameTest() {
         assertTrue(streaks <= 4, "$streaks of 255")
     }
 
+    /** Opting into [GradientBlurMode.Layered] uses the layered path on Android 13+ and switches cleanly on one painter. */
+    @Test
+    fun layeredGradientModeUsesLayeredPathAndSwitchesCleanly() {
+        val gradient = BlurGradientType.spotlight()
+        usesOneEffect = false
+        val referenceLayered = blurred(sigma = 69f, gradient, alpha = 1f)
+        usesOneEffect = true
+        val referenceTwoPass = blurred(sigma = 69f, gradient, alpha = 1f)
+
+        lateinit var painter: BackdropBlurPainter
+        instrumentation.runOnMainSync { painter = BackdropBlurPainter(graphicsContext) }
+        val firstTwoPass = frame {
+            painter.draw(this, 69f, gradient, Color.Unspecified, Color.Unspecified, gradientMode = GradientBlurMode.TwoPass) { dots(1f) }
+        }
+        val switchedLayered = frame {
+            painter.draw(this, 69f, gradient, Color.Unspecified, Color.Unspecified, gradientMode = GradientBlurMode.Layered) { dots(1f) }
+        }
+        val switchedTwoPass = frame {
+            painter.draw(this, 69f, gradient, Color.Unspecified, Color.Unspecified, gradientMode = GradientBlurMode.TwoPass) { dots(1f) }
+        }
+        instrumentation.runOnMainSync(painter::release)
+
+        fun maxDiff(a: Bitmap, b: Bitmap): Int {
+            var worst = 0
+            for (x in 0 until WIDTH step 3) for (y in 0 until HEIGHT step 3) {
+                val off = CHANNELS.maxOf { abs((a.getPixel(x, y) shr it and 255) - (b.getPixel(x, y) shr it and 255)) }
+                worst = maxOf(worst, off)
+            }
+            return worst
+        }
+
+        val layeredDiff = maxDiff(switchedLayered, referenceLayered)
+        val twoPassDiff = maxDiff(switchedTwoPass, referenceTwoPass)
+        val modeDiff = maxDiff(switchedLayered, firstTwoPass)
+        assertTrue(layeredDiff <= 2, "Layered mode differed from layered reference by $layeredDiff of 255")
+        assertTrue(twoPassDiff <= 2, "Switched TwoPass differed from fresh TwoPass by $twoPassDiff of 255")
+        assertTrue(modeDiff >= 6, "Expected TwoPass and Layered outputs to differ, got only $modeDiff of 255")
+    }
+
     private fun blurred(sigma: Float, gradient: BlurGradientType, alpha: Float): Bitmap {
         lateinit var painter: BackdropBlurPainter
         instrumentation.runOnMainSync { painter = BackdropBlurPainter(graphicsContext) }

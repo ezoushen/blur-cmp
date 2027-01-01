@@ -394,6 +394,117 @@ class LayerBlurDrawingTest {
         assertTrue(streaks <= 4 / 255f, "${streaks * 255} of 255")
     }
 
+    /** Opting into [GradientBlurMode.Layered] avoids radial two-pass streaks and matches the layered path cleanly. */
+    @Test
+    fun layeredGradientModeAvoidsRadialStreaks() {
+        val colors = listOf(Color(0xFF2020D0), Color(0xFFD02060), Color(0xFF20C040), Color(0xFFE07020))
+        fun draw(mode: GradientBlurMode) = render {
+            val state = rememberBackdropBlurState()
+            Box(Modifier.size(200.dp, 100.dp)) {
+                Box(
+                    Modifier.fillMaxSize().backdropBlurSource(state).drawBehind {
+                        drawRect(Color(0xFFE4F0EC))
+                        for (i in 0 until 8) drawCircle(colors[i % colors.size], 10f, Offset(12f + i * 25, size.height / 2))
+                    },
+                )
+                Box(Modifier.fillMaxSize().backdropBlur(state, 119.dp, BlurGradientType.spotlight(), gradientMode = mode))
+            }
+        }
+        val twoPass = draw(GradientBlurMode.TwoPass)
+        val layered = draw(GradientBlurMode.Layered)
+        val reference = try {
+            usesOneEffect = false
+            draw(GradientBlurMode.TwoPass)
+        } finally {
+            usesOneEffect = true
+        }
+        // Layered mode must match the layered reference bit-for-bit.
+        var maxRefDiff = 0f
+        var maxModeDiff = 0f
+        for (x in 0 until 200 step 2) for (y in 0 until 100 step 2) {
+            val a = layered.at(x, y)
+            val b = reference.at(x, y)
+            val c = twoPass.at(x, y)
+            maxRefDiff = maxOf(maxRefDiff, abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue), abs(a.alpha - b.alpha))
+            maxModeDiff = maxOf(maxModeDiff, abs(a.red - c.red), abs(a.green - c.green), abs(a.blue - c.blue))
+        }
+        assertTrue(maxRefDiff <= 1 / 255f, "Layered mode differed from layered reference by ${maxRefDiff * 255} of 255")
+        assertTrue(maxModeDiff >= 10 / 255f, "Expected TwoPass vs Layered radial difference, got only ${maxModeDiff * 255} of 255")
+
+        // Check local streak variation across the strong top band: Layered stays smooth where TwoPass streaks.
+        fun maxNeighborJump(img: Bitmap): Float {
+            var worst = 0f
+            for (x in 20 until 180 - 12) {
+                val p = img.at(x, 6)
+                val q = img.at(x + 12, 6)
+                worst = maxOf(worst, abs(p.red - q.red), abs(p.green - q.green), abs(p.blue - q.blue))
+            }
+            return worst
+        }
+        val layeredJump = maxNeighborJump(layered)
+        val twoPassJump = maxNeighborJump(twoPass)
+        assertTrue(layeredJump <= 5 / 255f, "Layered spotlight streaked by ${layeredJump * 255} of 255")
+        assertTrue(twoPassJump > layeredJump + 5 / 255f, "Expected TwoPass jump (${twoPassJump * 255}) > Layered (${layeredJump * 255})")
+    }
+
+    /** Switching [GradientBlurMode] on the same modifier must leave no stale layer state behind. */
+    @Test
+    fun switchingGradientModeOnOneModifierMatchesFresh() {
+        val mode = mutableStateOf(GradientBlurMode.TwoPass)
+        val scene = ImageComposeScene(120, 80) {
+            val state = rememberBackdropBlurState()
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.fillMaxSize().backdropBlurSource(state).drawBehind {
+                        drawRect(Color(0xFFE4F0EC))
+                        drawRect(Color(0xFF2020D0), Offset(10f, 10f), Size(40f, 60f))
+                        drawRect(Color(0xFFD02060), Offset(70f, 10f), Size(40f, 60f))
+                    },
+                )
+                Box(Modifier.fillMaxSize().backdropBlur(state, 40.dp, BlurGradientType.spotlight(), gradientMode = mode.value))
+            }
+        }
+        try {
+            scene.picture(0)
+            scene.picture(1)
+            mode.value = GradientBlurMode.Layered
+            val switchedToLayered = scene.picture(2)
+            mode.value = GradientBlurMode.TwoPass
+            val switchedBackToTwoPass = scene.picture(3)
+
+            fun fresh(m: GradientBlurMode): Bitmap {
+                val s = ImageComposeScene(120, 80) {
+                    val state = rememberBackdropBlurState()
+                    Box(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier.fillMaxSize().backdropBlurSource(state).drawBehind {
+                                drawRect(Color(0xFFE4F0EC))
+                                drawRect(Color(0xFF2020D0), Offset(10f, 10f), Size(40f, 60f))
+                                drawRect(Color(0xFFD02060), Offset(70f, 10f), Size(40f, 60f))
+                            },
+                        )
+                        Box(Modifier.fillMaxSize().backdropBlur(state, 40.dp, BlurGradientType.spotlight(), gradientMode = m))
+                    }
+                }
+                return try {
+                    s.picture(0)
+                    s.picture(1)
+                } finally {
+                    s.close()
+                }
+            }
+
+            val freshLayered = fresh(GradientBlurMode.Layered)
+            val freshTwoPass = fresh(GradientBlurMode.TwoPass)
+            for (x in 0 until 120 step 2) for (y in 0 until 80 step 2) {
+                assertColor(freshLayered.at(x, y), switchedToLayered.at(x, y), "switched Layered mismatch at ($x,$y)")
+                assertColor(freshTwoPass.at(x, y), switchedBackToTwoPass.at(x, y), "switched TwoPass mismatch at ($x,$y)")
+            }
+        } finally {
+            scene.close()
+        }
+    }
+
     /** A blur that skips pixels between its samples turns lines into faint stripes of its own. */
     @Test
     fun aStrongGradientBlurLeavesNoStripes() {
