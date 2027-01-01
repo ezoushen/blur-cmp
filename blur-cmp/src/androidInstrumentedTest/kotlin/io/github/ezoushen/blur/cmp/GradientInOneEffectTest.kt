@@ -79,34 +79,59 @@ class GradientInOneEffectTest : FrameTest() {
         }
     }
 
-    /** A partial redraw of a child node inside the source must not blank the blur. */
+    /** A partial redraw of a child node inside the source must update the blur across its halo without blanking. */
     @Test
     fun aPartialSourceUpdateKeepsBlurring() {
         val gradient = BlurGradientType.verticalTopToBottom()
-        val patch = RenderNode("patch").apply { setPosition(WIDTH / 2, HEIGHT - 80, WIDTH / 2 + 60, HEIGHT - 20) }
-        fun drawPatch(color: Color) = instrumentation.runOnMainSync {
-            CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(patch.beginRecording()), Size(60f, 60f)) {
-                drawRect(color)
+        for (oneEffect in listOf(true, false)) {
+            usesOneEffect = oneEffect
+            val patch = RenderNode("patch").apply { setPosition(WIDTH / 2 - 40, 20, WIDTH / 2 + 40, 100) }
+            fun drawPatch(color: Color) = instrumentation.runOnMainSync {
+                CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(patch.beginRecording()), Size(80f, 80f)) {
+                    drawRect(color)
+                }
+                patch.endRecording()
             }
-            patch.endRecording()
-        }
-        drawPatch(Color(0xFF204080))
-        lateinit var painter: BackdropBlurPainter
-        instrumentation.runOnMainSync { painter = BackdropBlurPainter(graphicsContext) }
-        frame {
-            drawRect(Color.White)
-            painter.draw(this, 69f, gradient, Color.Unspecified, Color.Unspecified) {
-                drawRect(Color(0xFF204080))
-                drawContext.canvas.nativeCanvas.drawRenderNode(patch)
+            drawPatch(Color.Blue)
+            lateinit var painter: BackdropBlurPainter
+            instrumentation.runOnMainSync { painter = BackdropBlurPainter(graphicsContext) }
+            frame {
+                drawRect(Color.White)
+                painter.draw(this, 69f, gradient, Color.Unspecified, Color.Unspecified) {
+                    drawRect(Color.Black)
+                    drawContext.canvas.nativeCanvas.drawRenderNode(patch)
+                }
+            }
+            drawPatch(Color.Red)
+            val updated = drawn()
+            val full = frame {
+                drawRect(Color.White)
+                painter.draw(this, 69f, gradient, Color.Unspecified, Color.Unspecified) {
+                    drawRect(Color.Black)
+                    drawContext.canvas.nativeCanvas.drawRenderNode(patch)
+                }
+            }
+            instrumentation.runOnMainSync(painter::release)
+            for ((x, y) in listOf(
+                WIDTH / 2 to 60,
+                WIDTH / 2 - 50 to 60,
+                WIDTH / 2 - 65 to 60,
+                WIDTH / 2 + 65 to 60,
+                WIDTH / 2 to 125,
+            )) {
+                val actual = updated.getPixel(x, y)
+                val expected = full.getPixel(x, y)
+                assertTrue(
+                    (expected shr 16 and 255) >= 30 && (expected shr 8 and 255) <= 4 && (expected and 255) <= 4,
+                    "oneEffect=$oneEffect expected red halo at ($x,$y), got 0x${expected.toUInt().toString(16)}",
+                )
+                val off = CHANNELS.maxOf { abs((actual shr it and 255) - (expected shr it and 255)) }
+                assertTrue(
+                    off <= 4,
+                    "oneEffect=$oneEffect at ($x,$y): got 0x${actual.toUInt().toString(16)} expected 0x${expected.toUInt().toString(16)} (off by $off)",
+                )
             }
         }
-        drawPatch(Color(0xFF204080))
-        val updated = drawn()
-        instrumentation.runOnMainSync(painter::release)
-        val pixel = updated.getPixel(WIDTH / 2 + 30, HEIGHT - 50)
-        val expected = 0xFF204080.toInt()
-        val off = CHANNELS.maxOf { abs((pixel shr it and 255) - (expected shr it and 255)) }
-        assertTrue(off <= 4, "partial redraw pixel 0x${pixel.toUInt().toString(16)} off by $off")
     }
 
     /** Elements 1 to 3 px wide or high must stay solid instead of turning see-through. */

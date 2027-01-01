@@ -473,7 +473,9 @@ internal class BackdropBlurPainter(private val graphicsContext: GraphicsContext)
             }
         }
         sum.record(size = area) {
-            levels.indices.map { layer(2 * it + 1) }.forEach { share -> stretched(from = share.size) { drawLayer(share) } }
+            // Draw the sharp level first so HWUI visits copies[0] before any blurred level and expands partial damage
+            // across each blurred level's offscreen surface.
+            levels.indices.reversed().map { layer(2 * it + 1) }.forEach { share -> stretched(from = share.size) { drawLayer(share) } }
         }
         drawLayer(sum)
     }
