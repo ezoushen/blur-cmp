@@ -130,13 +130,20 @@ private class LayerBlurParts(private val graphicsContext: GraphicsContext, shape
     }
 
     private fun blurs(): List<DrawScope.() -> Unit> = if (hasBlurEffect) {
+        val gradient = if (blursGradientInPasses) {
+            listOf(gradientPass())
+        } else {
+            listOf(
+                blurred(LIGHTEST, 0f, TileMode.Clamp),
+                blurred(0f, LIGHTEST, TileMode.Clamp),
+            )
+        }
         listOf(
             blurred(LIGHT, 0f, TileMode.Clamp),
             blurred(0f, LIGHT, TileMode.Clamp),
             blurred(LIGHT, LIGHT, TileMode.Clamp),
             blurred(HEAVY, 0f, TileMode.Clamp),
-            blurred(LIGHTEST, 0f, TileMode.Clamp),
-            blurred(0f, LIGHTEST, TileMode.Clamp),
+        ) + gradient + listOf(
             blurred(LIGHT, 0f, TileMode.Decal),
             blurred(0f, LIGHT, TileMode.Decal),
         )
@@ -145,6 +152,18 @@ private class LayerBlurParts(private val graphicsContext: GraphicsContext, shape
             val blurred = shifts.record(this, size.toIntSize(), MIN_BLUR_SIGMA, clip = true, plain)
             stretched(from = blurred.size) { drawLayer(blurred) }
         }
+    }
+
+    private fun gradientPass(): DrawScope.() -> Unit = layer(picture = plain).also {
+        val small = LayerBlurRehearsal.SIZE.scaledBy(0.25f)
+        layers.last().renderEffect = gradientBlurPasses(
+            MIN_BLUR_SIGMA,
+            MIN_BLUR_SIGMA,
+            BlurGradientType.verticalTopToBottom(),
+            LayerBlurRehearsal.SIZE,
+            small,
+        ).first
+        layers.last().clip = true
     }
 
     private fun blurred(radiusX: Float, radiusY: Float, edge: TileMode) = layer(picture = plain).also {
