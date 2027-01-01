@@ -101,7 +101,7 @@ fun Modifier.backdropBlurSource(state: BackdropBlurState): Modifier = this then 
  * @param tint Drawn over it, fading where the blur does.
  * @param tintBlendMode How [tint] combines with the blurred picture and [background] under it.
  * @param gradientMode How a [gradient] blur is drawn on iOS and Android 13+. Defaults to [GradientBlurMode.TwoPass];
- *   choose [GradientBlurMode.Layered] to avoid axis-aligned streaking on strong radial or diagonal gradients.
+ *   choose [GradientBlurMode.Layered] to avoid axis-aligned streaking on strong radial gradients.
  *
  * Where [isLayerBlurSupported] is false, or the source is in another window, it draws none of these, only the content.
  */

@@ -418,7 +418,6 @@ class LayerBlurDrawingTest {
         } finally {
             usesOneEffect = true
         }
-        // Layered mode must match the layered reference bit-for-bit.
         var maxRefDiff = 0f
         var maxModeDiff = 0f
         for (x in 0 until 200 step 2) for (y in 0 until 100 step 2) {

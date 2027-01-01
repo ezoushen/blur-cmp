@@ -11,8 +11,9 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.IntSize
 
 /**
- * Draws everything [contentBlur] and [backdropBlur] can, once each, so that the GPU programs behind them are compiled
- * before a screen needs them.
+ * Draws the default paths of [contentBlur] and [backdropBlur], once each, so that the GPU programs behind them are
+ * compiled before a screen needs them. Opt-in [GradientBlurMode.Layered] on iOS and Android 13+ is not rehearsed so
+ * apps using the default do not pay extra warm-up.
  *
  * The system compiles a program when it is first drawn with and holds up the frame until it is done. After an install
  * or an update that takes several of them, and on an older phone most of a second. Compiled once, they are kept.

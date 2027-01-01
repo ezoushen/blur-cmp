@@ -3,8 +3,8 @@
 ## [Unreleased]
 
 - feat: `backdropBlur` takes a `gradientMode` (`GradientBlurMode.TwoPass`, the default, or `GradientBlurMode.Layered`)
-  so apps using strong radial or diagonal gradients on iOS or Android 13+ can opt into the layered path to avoid
-  axis-aligned streaking. A library compiled against 0.15 that calls `backdropBlur` has to be compiled again
+  so apps using strong radial gradients on iOS or Android 13+ can opt into the layered path to avoid axis-aligned
+  streaking. A library compiled against 0.15 that calls `backdropBlur` has to be compiled again
 - chore(android): a layered gradient `backdropBlur` (Android 10 to 12) no longer relies on its source being drawn
   earlier in the frame to redraw its whole halo when only part of the source updates
 - fix(android): a `backdropBlur` with a gradient and a light blur, a radius of about 2.5 to 5 dp, no longer crashes the app.
