@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toIntSize
 import androidx.compose.ui.unit.toSize
+import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.log2
 import kotlin.math.pow
@@ -533,6 +534,14 @@ internal fun BlurGradientType.brush(size: Size, color: (intensity: Float) -> Col
         )
     }
 }
+
+/**
+ * Whether a blur whose strength follows this gradient over [area] has to run down before it runs across. The first of the
+ * two passes has to go along the gradient and the last across it, where the strength stays the same. The other way round,
+ * colors are not yet mixed where the gradient is weak, and the strong blur draws them out into streaks.
+ */
+internal fun BlurGradientType.blursDownFirst(area: IntSize): Boolean =
+    this is BlurGradientType.Linear && abs(endY - startY) * area.height > abs(endX - startX) * area.width
 
 internal fun BlurGradientType.intensityAt(position: Float): Float {
     val (own, first, last) = when (this) {

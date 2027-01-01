@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -135,5 +136,14 @@ class LayerBlurTest {
         assertEquals(0.8f, gradient.intensityAt(0f))
         assertEquals(0.4f, gradient.intensityAt(0.75f), absoluteTolerance = 0.0001f)
         assertEquals(0f, gradient.intensityAt(1f))
+    }
+
+    @Test
+    fun aBlurRunsAlongItsGradientFirst() {
+        val bar = IntSize(1000, 100)
+        assertTrue(BlurGradientType.verticalTopToBottom().blursDownFirst(bar))
+        assertFalse(BlurGradientType.Linear(startX = 0f, startY = 0.5f, endX = 1f, endY = 0.5f).blursDownFirst(bar))
+        // From corner to corner of a wide bar, the strength changes mostly across in pixels.
+        assertFalse(BlurGradientType.Linear(startX = 0f, startY = 0f, endX = 1f, endY = 1f).blursDownFirst(bar))
     }
 }

@@ -294,6 +294,27 @@ class LayerBlurDrawingTest {
         }
     }
 
+    /** Colors that are mixed too late reach into the strong blur as streaks. */
+    @Test
+    fun strongColorsUnderAGradientLeaveNoStreaks() {
+        val colors = listOf(Color(0xFF2020D0), Color(0xFFD02060), Color(0xFF20C040), Color(0xFFE07020))
+        val picture = render {
+            val state = rememberBackdropBlurState()
+            Box(Modifier.size(200.dp, 100.dp)) {
+                Box(
+                    Modifier.fillMaxSize().backdropBlurSource(state).drawBehind {
+                        drawRect(Color(0xFFE4F0EC))
+                        for (i in 0 until 8) drawCircle(colors[i % colors.size], 10f, Offset(12f + i * 25, size.height * 3 / 4))
+                    },
+                )
+                Box(Modifier.fillMaxSize().backdropBlur(state, 119.dp, BlurGradientType.verticalTopToBottom { it * it * (3 - 2 * it) }))
+            }
+        }
+        val row = (30 until 170).map { picture.at(it, 6) }
+        val streaks = listOf(Color::red, Color::green, Color::blue).maxOf { c -> row.maxOf(c) - row.minOf(c) }
+        assertTrue(streaks <= 4 / 255f, "${streaks * 255} of 255")
+    }
+
     /** A blur that skips pixels between its samples turns lines into faint stripes of its own. */
     @Test
     fun aStrongGradientBlurLeavesNoStripes() {

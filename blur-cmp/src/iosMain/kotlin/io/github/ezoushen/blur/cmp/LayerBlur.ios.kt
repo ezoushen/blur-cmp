@@ -26,7 +26,7 @@ internal actual val blursGradientInOneEffect: Boolean get() = usesOneEffect
 internal var usesOneEffect: Boolean = true
 
 /**
- * One blur whose strength follows [fade], run on a copy a quarter of the size. The copy, a horizontal and a vertical pass
+ * One blur whose strength follows [fade], run on a copy a quarter of the size. The copy, a pass down and a pass across
  * and the mix with the sharp picture are all the passes it takes, however strong it is. The GPU of a phone spends far more
  * on starting a pass than on the pixels of one this small.
  */
@@ -52,7 +52,7 @@ internal actual fun gradientBlurEffect(strongest: Float, fade: BlurGradientType,
     val stretched = ImageFilter.makeMatrixTransform(
         Matrix33.makeScale(shrink),
         CubicResampler(1 / 3f, 1 / 3f),
-        blurred(blurred(copy, 1f, 0f), 0f, 1f),
+        if (fade.blursDownFirst(size)) blurred(blurred(copy, 0f, 1f), 1f, 0f) else blurred(blurred(copy, 1f, 0f), 0f, 1f),
     )
     return RuntimeShaderBuilder(sharpener).run {
         child("strength", strength)
