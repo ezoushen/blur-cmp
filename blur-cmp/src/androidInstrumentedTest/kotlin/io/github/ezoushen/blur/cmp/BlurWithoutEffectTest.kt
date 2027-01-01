@@ -1,18 +1,11 @@
 package io.github.ezoushen.blur.cmp
 
-import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.ColorSpace
-import android.graphics.HardwareRenderer
-import android.graphics.PixelFormat
 import android.graphics.RenderNode
-import android.hardware.HardwareBuffer
-import android.media.ImageReader
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.inset
@@ -21,8 +14,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
-import androidx.test.platform.app.InstrumentationRegistry
-import io.github.ezoushen.blur.engine.BackdropTestActivity
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sqrt
@@ -36,36 +27,14 @@ import org.junit.runner.RunWith
 /** How Android 10 and 11 blur, on any device. Every picture here is a single frame, drawn into a buffer. */
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 29)
-class BlurWithoutEffectTest {
-    private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val activity = instrumentation.startActivitySync(
-        Intent(instrumentation.targetContext, BackdropTestActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-    ) as BackdropTestActivity
-    private val graphicsContext = GraphicsContext(activity.root)
+class BlurWithoutEffectTest : FrameTest() {
     private val hadEffect = usesBlurEffect
-
-    private val root = RenderNode("window").apply { setPosition(0, 0, WIDTH, HEIGHT) }
-    private val target = ImageReader.newInstance(
-        WIDTH, HEIGHT, PixelFormat.RGBA_8888, 2,
-        HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE,
-    )
-    private val renderer = HardwareRenderer().apply {
-        setContentRoot(root)
-        setSurface(target.surface)
-        start()
-    }
 
     @BeforeTest
     fun blurWithoutEffect() { usesBlurEffect = false }
 
     @AfterTest
-    fun finish() {
-        usesBlurEffect = hadEffect
-        renderer.destroy()
-        target.close()
-        instrumentation.runOnMainSync(activity::finish)
-    }
+    fun blurAsBefore() { usesBlurEffect = hadEffect }
 
     @Test
     fun anEvenBlurComesCloseToAGaussian() {
@@ -214,26 +183,6 @@ class BlurWithoutEffectTest {
         drawRect(Color.Black, Offset(WIDTH / 2f, 0f), SIZE)
     }
 
-    private fun frame(draw: DrawScope.() -> Unit): Bitmap {
-        record(draw)
-        return drawn()
-    }
-
-    private fun record(draw: DrawScope.() -> Unit) = instrumentation.runOnMainSync {
-        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(root.beginRecording()), SIZE) { draw() }
-        root.endRecording()
-    }
-
-    private fun drawn(): Bitmap {
-        instrumentation.runOnMainSync { renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw() }
-        return requireNotNull(target.acquireLatestImage()).use { image ->
-            requireNotNull(image.hardwareBuffer).use { buffer ->
-                requireNotNull(Bitmap.wrapHardwareBuffer(buffer, ColorSpace.get(ColorSpace.Named.SRGB)))
-                    .copy(Bitmap.Config.ARGB_8888, false)
-            }
-        }
-    }
-
     private fun red(picture: Bitmap, x: Int, y: Int = HEIGHT / 2) = android.graphics.Color.red(picture.getPixel(x, y)).toFloat()
 
     private fun assertNear(expected: Float, actual: Float, tolerance: Float, where: String) =
@@ -248,9 +197,6 @@ class BlurWithoutEffectTest {
     }
 
     private companion object {
-        const val WIDTH = 600
-        const val HEIGHT = 331
-        val SIZE = Size(WIDTH.toFloat(), HEIGHT.toFloat())
         val FLAT = Color(0xFF406080)
         val FADE = BlurGradientType.verticalTopToBottom()
     }

@@ -31,8 +31,8 @@ internal expect val blursWithoutEffect: Boolean
 internal expect val blursReducedCopies: Boolean
 
 /**
- * Whether [gradientBlurEffect] exists. Skia on iOS has no use for the reduced copies a gradient shares on Android, so each
- * level would draw the whole source again, blur it, and be cut and added in passes of its own.
+ * Whether [gradientBlurEffect] exists. Without it each level of a gradient is a layer of its own, which is blurred, cut and
+ * added in passes of its own. On a phone's GPU those cost more than the few pixels of a toolbar.
  */
 internal expect val blursGradientInOneEffect: Boolean
 
