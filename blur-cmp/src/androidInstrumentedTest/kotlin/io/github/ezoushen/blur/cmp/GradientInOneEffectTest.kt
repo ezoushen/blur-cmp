@@ -25,7 +25,10 @@ import org.junit.runner.RunWith
 @SdkSuppress(minSdkVersion = 33)
 class GradientInOneEffectTest : FrameTest() {
     @AfterTest
-    fun useOneEffect() { usesOneEffect = true }
+    fun useOneEffect() {
+        usesOneEffect = true
+        usesBlurEffect = true
+    }
 
     /**
      * Not exactly the same: between two levels the layers mix a lighter and a stronger blur instead of one in between, which
@@ -83,8 +86,9 @@ class GradientInOneEffectTest : FrameTest() {
     @Test
     fun aPartialSourceUpdateKeepsBlurring() {
         val gradient = BlurGradientType.verticalTopToBottom()
-        for (oneEffect in listOf(true, false)) {
+        for ((oneEffect, blurEffect) in listOf(true to true, false to true, false to false)) {
             usesOneEffect = oneEffect
+            usesBlurEffect = blurEffect
             val patch = RenderNode("patch").apply { setPosition(WIDTH / 2 - 40, 20, WIDTH / 2 + 40, 100) }
             fun drawPatch(color: Color) = instrumentation.runOnMainSync {
                 CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(patch.beginRecording()), Size(80f, 80f)) {
@@ -123,12 +127,12 @@ class GradientInOneEffectTest : FrameTest() {
                 val expected = full.getPixel(x, y)
                 assertTrue(
                     (expected shr 16 and 255) >= 30 && (expected shr 8 and 255) <= 4 && (expected and 255) <= 4,
-                    "oneEffect=$oneEffect expected red halo at ($x,$y), got 0x${expected.toUInt().toString(16)}",
+                    "oneEffect=$oneEffect blurEffect=$blurEffect expected red halo at ($x,$y), got 0x${expected.toUInt().toString(16)}",
                 )
                 val off = CHANNELS.maxOf { abs((actual shr it and 255) - (expected shr it and 255)) }
                 assertTrue(
                     off <= 4,
-                    "oneEffect=$oneEffect at ($x,$y): got 0x${actual.toUInt().toString(16)} expected 0x${expected.toUInt().toString(16)} (off by $off)",
+                    "oneEffect=$oneEffect blurEffect=$blurEffect at ($x,$y): got 0x${actual.toUInt().toString(16)} expected 0x${expected.toUInt().toString(16)} (off by $off)",
                 )
             }
         }

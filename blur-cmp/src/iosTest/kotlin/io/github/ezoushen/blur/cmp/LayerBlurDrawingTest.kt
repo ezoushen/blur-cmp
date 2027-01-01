@@ -298,7 +298,8 @@ class LayerBlurDrawingTest {
                 }
             }
             val mean = (0 until 200).sumOf { x -> (0 until 72).sumOf { y -> abs(one.at(x, y).red - layered.at(x, y).red).toDouble() } } / (200 * 72)
-            assertTrue(worst <= 15 / 255f && mean <= 3 / 255f, "gradient $i, radius $radius, alpha $alpha: off by ${worst * 255}, ${mean * 255} on average")
+            val limit = if (radius < 4) 5 / 255f else 15 / 255f
+            assertTrue(worst <= limit && mean <= 3 / 255f, "gradient $i, radius $radius, alpha $alpha: off by ${worst * 255}, ${mean * 255} on average")
         }
     }
 
