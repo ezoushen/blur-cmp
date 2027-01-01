@@ -1,10 +1,17 @@
 package io.github.ezoushen.blur.cmp
 
 import android.graphics.Bitmap
+import android.graphics.RenderNode
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import kotlin.math.abs
@@ -31,7 +38,7 @@ class GradientInOneEffectTest : FrameTest() {
             BlurGradientType.Linear(startX = 0f, startY = 0f, endX = 1f, endY = 0f, startIntensity = 1f, endIntensity = 0f),
             BlurGradientType.spotlight(),
         )
-        for ((i, gradient) in gradients.withIndex()) for (sigma in listOf(2f, 5f, 12f, 69f)) for (alpha in listOf(1f, 0.5f)) {
+        for ((i, gradient) in gradients.withIndex()) for (sigma in listOf(0.5f, 1.5f, 2f, 5f, 12f, 69f)) for (alpha in listOf(1f, 0.5f)) {
             val one = blurred(sigma, gradient, alpha)
             usesOneEffect = false
             val layered = blurred(sigma, gradient, alpha)
@@ -45,6 +52,84 @@ class GradientInOneEffectTest : FrameTest() {
             }
             val mean = total / (WIDTH / 3 * (HEIGHT / 3)).toFloat()
             assertTrue(worst <= 24 && mean <= 3, "gradient $i, sigma $sigma, alpha $alpha: off by $worst, $mean on average")
+        }
+    }
+
+    /** Clipping the top or left (such as a bar sliding out of the window) must not blank the blur. */
+    @Test
+    fun itKeepsBlurringWhenPartlyClipped() {
+        val gradient = BlurGradientType.verticalTopToBottom()
+        val whole = blurred(69f, gradient, alpha = 1f)
+        for ((left, top) in listOf(0 to 40, 60 to 0, 120 to 120)) {
+            lateinit var painter: BackdropBlurPainter
+            instrumentation.runOnMainSync { painter = BackdropBlurPainter(graphicsContext) }
+            val clipped = frame {
+                drawRect(Color.White)
+                clipRect(left = left.toFloat(), top = top.toFloat(), right = WIDTH.toFloat(), bottom = HEIGHT.toFloat()) {
+                    painter.draw(this, 69f, gradient, Color.Unspecified, Color.Unspecified) { dots(1f) }
+                }
+            }
+            instrumentation.runOnMainSync(painter::release)
+            var worst = 0
+            for (x in (left + 4) until WIDTH step 6) for (y in (top + 4) until HEIGHT step 6) {
+                val off = CHANNELS.maxOf { abs((clipped.getPixel(x, y) shr it and 255) - (whole.getPixel(x, y) shr it and 255)) }
+                worst = maxOf(worst, off)
+            }
+            assertTrue(worst <= 4, "clipped ($left, $top): off by $worst of 255")
+        }
+    }
+
+    /** A partial redraw of a child node inside the source must not blank the blur. */
+    @Test
+    fun aPartialSourceUpdateKeepsBlurring() {
+        val gradient = BlurGradientType.verticalTopToBottom()
+        val patch = RenderNode("patch").apply { setPosition(WIDTH / 2, HEIGHT - 80, WIDTH / 2 + 60, HEIGHT - 20) }
+        fun drawPatch(color: Color) = instrumentation.runOnMainSync {
+            CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(patch.beginRecording()), Size(60f, 60f)) {
+                drawRect(color)
+            }
+            patch.endRecording()
+        }
+        drawPatch(Color(0xFF204080))
+        lateinit var painter: BackdropBlurPainter
+        instrumentation.runOnMainSync { painter = BackdropBlurPainter(graphicsContext) }
+        frame {
+            drawRect(Color.White)
+            painter.draw(this, 69f, gradient, Color.Unspecified, Color.Unspecified) {
+                drawRect(Color(0xFF204080))
+                drawContext.canvas.nativeCanvas.drawRenderNode(patch)
+            }
+        }
+        drawPatch(Color(0xFF204080))
+        val updated = drawn()
+        instrumentation.runOnMainSync(painter::release)
+        val pixel = updated.getPixel(WIDTH / 2 + 30, HEIGHT - 50)
+        val expected = 0xFF204080.toInt()
+        val off = CHANNELS.maxOf { abs((pixel shr it and 255) - (expected shr it and 255)) }
+        assertTrue(off <= 4, "partial redraw pixel 0x${pixel.toUInt().toString(16)} off by $off")
+    }
+
+    /** Elements 1 to 3 px wide or high must stay solid instead of turning see-through. */
+    @Test
+    fun aTinyElementStaysSolid() {
+        val gradient = BlurGradientType.verticalTopToBottom()
+        for ((w, h) in listOf(1f to 100f, 2f to 100f, 3f to 100f, 100f to 1f, 100f to 2f, 100f to 3f)) {
+            lateinit var painter: BackdropBlurPainter
+            instrumentation.runOnMainSync { painter = BackdropBlurPainter(graphicsContext) }
+            val picture = frame {
+                clipRect(0f, 0f, w, h) {
+                    CanvasDrawScope().draw(this, layoutDirection, drawContext.canvas, Size(w, h)) {
+                        painter.draw(this, 69f, gradient, Color.Unspecified, Color.Unspecified) {
+                            drawRect(Color(0xFF204080))
+                        }
+                    }
+                }
+            }
+            instrumentation.runOnMainSync(painter::release)
+            val pixel = picture.getPixel((w / 2).toInt(), (h / 2).toInt())
+            val expected = 0xFF204080.toInt()
+            val off = CHANNELS.maxOf { abs((pixel shr it and 255) - (expected shr it and 255)) }
+            assertTrue(off <= 4, "${w.toInt()}x${h.toInt()}: got 0x${pixel.toUInt().toString(16)}, off by $off")
         }
     }
 
@@ -67,7 +152,7 @@ class GradientInOneEffectTest : FrameTest() {
 
     private fun DrawScope.dots(alpha: Float) {
         drawRect(Color(0xFFE4F0EC), alpha = alpha)
-        drawRect(Color.Black, Offset(0f, size.height / 2), Size(size.width, 2f), alpha = alpha)
+        drawRect(Color.Black, Offset(0f, size.height / 2), Size(size.width, 1f), alpha = alpha)
         for (i in 0 until 12) drawCircle(COLORS[i % COLORS.size], radius = 20f, Offset(25f + i * 50, size.height - 50), alpha = alpha)
     }
 

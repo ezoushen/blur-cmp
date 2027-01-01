@@ -34,6 +34,7 @@ abstract class FrameTest {
         HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE,
     )
     private val renderer = HardwareRenderer().apply {
+        setOpaque(false)
         setContentRoot(root)
         setSurface(target.surface)
         start()

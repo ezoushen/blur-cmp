@@ -22,8 +22,18 @@ internal actual val blursReducedCopies: Boolean = false
 
 internal actual val blursGradientInOneEffect: Boolean get() = usesOneEffect
 
-/** Tests turn this off to compare with a layer for each level, as on Android. */
+/** Tests turn this off to compare with a layer for each level, as on Android 10 to 12. */
 internal var usesOneEffect: Boolean = true
+
+internal actual val blursGradientInPasses: Boolean = false
+
+internal actual fun gradientBlurPasses(
+    strongest: Float,
+    lightest: Float,
+    fade: BlurGradientType,
+    area: IntSize,
+    small: IntSize,
+): Pair<RenderEffect, RenderEffect> = error("iOS blurs a gradient in one effect")
 
 /**
  * One blur whose strength follows [fade], run on a copy a quarter of the size. The copy, a pass down and a pass across
